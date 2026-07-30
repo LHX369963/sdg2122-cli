@@ -126,6 +126,21 @@ _SPECS += _group("3.9", "burst", "BTWV", {
     "count": ("COUNT", (), "burst count"),
 }, "burst")
 
+# SDG2000X sine-wave harmonic generator (programming guide HARM command).
+# The configuration value is the documented comma-separated remainder:
+# ORDER,HARMAMP|HARMDBC,VALUE,HARMPHASE,DEGREES.
+_SPECS += [
+    CommandSpec("harmonic.summary", "3.43", "HARM", None, True,
+                queryable=True,writable=False,
+                description="sine harmonic-generator snapshot"),
+    CommandSpec("harmonic.state", "3.43", "HARM", "HARMSTATE", True,
+                choices=("ON","OFF"),description="harmonic generator enable"),
+    CommandSpec("harmonic.type", "3.43", "HARM", "HARMTYPE", True,
+                choices=("EVEN","ODD","ALL"),description="harmonic selection type"),
+    CommandSpec("harmonic.config", "3.43", "HARM", "HARMORDER", True,
+                description="order, amplitude or dBc, and phase"),
+]
+
 _SPECS += [
     CommandSpec("sweep.trigger", "3.8", "SWWV", "MTRIG", True, False, False, True, description="manual sweep trigger"),
     CommandSpec("burst.trigger", "3.9", "BTWV", "MTRIG", True, False, False, True, description="manual burst trigger"),

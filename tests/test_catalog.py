@@ -22,6 +22,11 @@ def test_render_grouped_and_bare_commands():
         "C1:MDWV FM,DEVI,2kHz"
     )
     assert render_action(get_command("phase.align"), None) == "EQPHASE"
+    assert render_query(get_command("harmonic.summary"), 1) == "C1:HARM?"
+    assert render_write(
+        get_command("harmonic.config"),
+        "7,HARMAMP,0.02,HARMPHASE,45", 1,
+    ) == "C1:HARM HARMORDER,7,HARMAMP,0.02,HARMPHASE,45"
 
 
 def test_render_validation():
