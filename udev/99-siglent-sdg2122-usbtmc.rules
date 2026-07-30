@@ -1,0 +1,3 @@
+# SIGLENT SDG2122X USBTMC (f4ec:ee38)
+SUBSYSTEM=="usb", ATTR{idVendor}=="f4ec", ATTR{idProduct}=="ee38", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+SUBSYSTEM=="usbmisc", KERNEL=="usbtmc*", ATTRS{idVendor}=="f4ec", ATTRS{idProduct}=="ee38", MODE="0660", GROUP="plugdev", TAG+="uaccess", SYMLINK+="sdg2122"

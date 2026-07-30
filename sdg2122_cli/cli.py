@@ -1,0 +1,580 @@
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import re
+import sys
+from contextlib import contextmanager
+from dataclasses import asdict
+from pathlib import Path
+from typing import Sequence
+
+from .catalog import (
+    COMMANDS, get_command, render_action, render_query, render_write,
+)
+from .errors import ProtocolError, Sdg2122Error
+from .parsing import (
+    normalize_state, parse_legacy_response, parse_quantity, response_value,
+)
+from .transport import LinuxUsbtmc, choose_device, discover_devices, reset_usb_device
+
+SERIAL = "SDG2XCAC2R0658"
+DESTRUCTIVE_ACTIONS = {"ieee.reset"}
+FREQUENCY_LIMITS = {
+    "SINE": 120e6, "SQUARE": 25e6, "RAMP": 1e6,
+    "PULSE": 25e6, "ARB": 20e6,
+}
+SI_PREFIXES = {
+    "": 1.0, "K": 1e3, "M": 1e6, "G": 1e9,
+    "U": 1e-6, "N": 1e-9, "P": 1e-12,
+}
+
+
+def _add_connection(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--device", help="USBTMC node (automatic SDG2122X selection by default)")
+    parser.add_argument("--serial", help="select the USB descriptor serial")
+    parser.add_argument("--timeout", type=int, default=10000, help="USBTMC timeout in milliseconds")
+    parser.add_argument("--command-delay", type=float, default=30.0, help="delay after commands in milliseconds")
+    parser.add_argument("--clear-on-open", action="store_true", help="issue USBTMC CLEAR (off by default: tested firmware rejects it)")
+    parser.add_argument("--no-eom", action="store_true", help="do not enable USBTMC EOM handling")
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="sdg2122",
+        description="SIGLENT SDG2122X dependency-free USBTMC CLI",
+    )
+    _add_connection(parser)
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("list", help="list attached SIGLENT USBTMC instruments")
+    sub.add_parser("info", help="query authoritative identity and USB selection")
+    sub.add_parser("config", help="query a practical two-channel snapshot")
+    recover = sub.add_parser("recover", help="probe SCPI health and optionally reset the USB device")
+    recover.add_argument("--attempts", type=int, default=3)
+    recover.add_argument("--usb-reset", action="store_true")
+
+    commands = sub.add_parser("commands", help="inspect the typed programming-guide catalog")
+    csub = commands.add_subparsers(dest="commands_command", required=True)
+    clist = csub.add_parser("list")
+    clist.add_argument("--section", help="section or name/description filter")
+    clist.add_argument("--queryable", action="store_true")
+    clist.add_argument("--writable", action="store_true")
+    cshow = csub.add_parser("show")
+    cshow.add_argument("name")
+    csub.add_parser("audit", help="summarize catalog coverage")
+
+    get = sub.add_parser("get", help="query a catalog command")
+    get.add_argument("name")
+    get.add_argument("--channel", type=int, choices=(1, 2))
+    get.add_argument("--json", action="store_true")
+
+    setp = sub.add_parser("set", help="write a catalog command and verify readback")
+    setp.add_argument("name")
+    setp.add_argument("value")
+    setp.add_argument("--channel", type=int, choices=(1, 2))
+    setp.add_argument("--no-verify", action="store_true")
+
+    action = sub.add_parser("action", help="execute a catalog action")
+    action.add_argument("name")
+    action.add_argument("--channel", type=int, choices=(1, 2))
+    action.add_argument("--yes", action="store_true")
+
+    raw = sub.add_parser("raw", help="send one arbitrary command")
+    raw.add_argument("instrument_command")
+    raw.add_argument("--read", action="store_true")
+    raw.add_argument("--max-bytes", type=int, default=32 * 1024 * 1024)
+    raw.add_argument("--output", type=Path)
+
+    batch = sub.add_parser("batch", help="execute command lines from a file or '-'")
+    batch.add_argument("file")
+
+    output = sub.add_parser("output", help="configure and verify one output channel")
+    output.add_argument("--channel", type=int, required=True, choices=(1, 2))
+    output.add_argument("--waveform", choices=("sine", "square", "ramp", "pulse", "noise", "arb", "dc"))
+    output.add_argument("--frequency")
+    output.add_argument("--amplitude")
+    output.add_argument("--offset")
+    output.add_argument("--phase")
+    output.add_argument("--duty")
+    output.add_argument("--symmetry")
+    output.add_argument("--width")
+    output.add_argument("--rise")
+    output.add_argument("--fall")
+    output.add_argument("--load", default=None, help="HZ or 50..100000 ohms")
+    output.add_argument("--polarity", choices=("NOR", "INVT"))
+    state = output.add_mutually_exclusive_group()
+    state.add_argument("--enable", action="store_true")
+    state.add_argument("--disable", action="store_true")
+
+    mod = sub.add_parser("modulate", help="configure AM/FM/PM/PWM/ASK/FSK/PSK/DSBAM")
+    mod.add_argument("type", choices=("am", "fm", "pm", "pwm", "ask", "fsk", "psk", "dsbam"))
+    mod.add_argument("--channel", type=int, required=True, choices=(1, 2))
+    mod.add_argument("--source", choices=("INT", "EXT", "CH1", "CH2"), default="INT")
+    mod.add_argument("--shape", choices=("SINE", "SQUARE", "TRIANGLE", "UPRAMP", "DNRAMP", "NOISE", "ARB"))
+    mod.add_argument("--frequency")
+    mod.add_argument("--depth")
+    mod.add_argument("--deviation")
+    mod.add_argument("--hop-frequency")
+    mstate = mod.add_mutually_exclusive_group(required=True)
+    mstate.add_argument("--enable", action="store_true")
+    mstate.add_argument("--disable", action="store_true")
+
+    sweep = sub.add_parser("sweep-config", help="configure frequency sweep")
+    sweep.add_argument("--channel", type=int, required=True, choices=(1, 2))
+    sweep.add_argument("--start")
+    sweep.add_argument("--stop")
+    sweep.add_argument("--time")
+    sweep.add_argument("--spacing", choices=("LINE", "LOG", "STEP"))
+    sweep.add_argument("--direction", choices=("UP", "DOWN"))
+    sweep.add_argument("--trigger-source", choices=("INT", "EXT", "MAN"))
+    sweep.add_argument("--steps")
+    swstate = sweep.add_mutually_exclusive_group(required=True)
+    swstate.add_argument("--enable", action="store_true")
+    swstate.add_argument("--disable", action="store_true")
+
+    burst = sub.add_parser("burst-config", help="configure N-cycle or gated burst")
+    burst.add_argument("--channel", type=int, required=True, choices=(1, 2))
+    burst.add_argument("--mode", choices=("NCYC", "GATE"))
+    burst.add_argument("--cycles")
+    burst.add_argument("--period")
+    burst.add_argument("--start-phase")
+    burst.add_argument("--delay")
+    burst.add_argument("--trigger-source", choices=("INT", "EXT", "MAN"))
+    bstate = burst.add_mutually_exclusive_group(required=True)
+    bstate.add_argument("--enable", action="store_true")
+    bstate.add_argument("--disable", action="store_true")
+
+    phase = sub.add_parser("phase-align", help="align both output channel phases")
+    phase.add_argument("--yes", action="store_true", help="confirm immediate phase change")
+
+    counter = sub.add_parser("counter", help="configure or read the frequency counter")
+    counter.add_argument("--enable", action="store_true")
+    counter.add_argument("--disable", action="store_true")
+    counter.add_argument("--reference")
+    counter.add_argument("--trigger")
+    counter.add_argument("--coupling", choices=("AC", "DC"))
+    counter.add_argument("--hfr", choices=("ON", "OFF"))
+
+    arb = sub.add_parser("arb", help="select, list, or upload arbitrary waveforms")
+    asub = arb.add_subparsers(dest="arb_command", required=True)
+    alist = asub.add_parser("list")
+    alist.add_argument("--user", action="store_true")
+    aselect = asub.add_parser("select")
+    aselect.add_argument("name")
+    aselect.add_argument("--channel", type=int, required=True, choices=(1, 2))
+    aupload = asub.add_parser("upload")
+    aupload.add_argument("file", type=Path, help="text/CSV normalized samples in [-1,1]")
+    aupload.add_argument("--name", required=True)
+    aupload.add_argument("--channel", type=int, required=True, choices=(1, 2))
+    aupload.add_argument("--frequency")
+    aupload.add_argument("--amplitude")
+    aupload.add_argument("--offset")
+    aupload.add_argument("--phase", default="0")
+    aupload.add_argument("--select", action="store_true")
+    aupload.add_argument("--yes", action="store_true", help="confirm nonvolatile waveform upload")
+    return parser
+
+
+@contextmanager
+def _session(args):
+    device = choose_device(args.device, args.serial)
+    with LinuxUsbtmc(
+        device,
+        timeout_ms=args.timeout,
+        command_delay_ms=args.command_delay,
+        clear_on_open=args.clear_on_open,
+        eom_enable=not args.no_eom,
+    ) as instrument:
+        yield instrument
+
+
+def _json(value) -> None:
+    print(json.dumps(value, indent=2, sort_keys=True))
+
+
+def _query_snapshot(instrument: LinuxUsbtmc) -> dict:
+    snapshot: dict = {"identity": instrument.query_text("*IDN?"), "channels": {}}
+    for channel in (1, 2):
+        snapshot["channels"][f"C{channel}"] = {
+            "output": parse_legacy_response(instrument.query_text(f"C{channel}:OUTP?")),
+            "wave": parse_legacy_response(instrument.query_text(f"C{channel}:BSWV?")),
+            "modulation": parse_legacy_response(instrument.query_text(f"C{channel}:MDWV?")),
+            "sweep": parse_legacy_response(instrument.query_text(f"C{channel}:SWWV?")),
+            "burst": parse_legacy_response(instrument.query_text(f"C{channel}:BTWV?")),
+        }
+    snapshot["clock"] = parse_legacy_response(instrument.query_text("ROSC?"))
+    snapshot["counter"] = parse_legacy_response(instrument.query_text("FCNT?"))
+    return snapshot
+
+
+def _equivalent(expected: str, actual: str) -> bool:
+    if expected.strip().upper() == actual.strip().upper():
+        return True
+    try:
+        a, b = _base_quantity(expected), _base_quantity(actual)
+        return math.isclose(a, b, rel_tol=2e-6, abs_tol=1e-12)
+    except ProtocolError:
+        return False
+
+
+def _base_quantity(text: str) -> float:
+    q = parse_quantity(text)
+    unit = q.unit.upper()
+    aliases = ("VRMS", "VPP", "V", "HZ", "S", "%", "OHM", "DBM", "PPM")
+    suffix = next((item for item in aliases if unit.endswith(item)), "")
+    prefix = unit[:-len(suffix)] if suffix else unit
+    if prefix not in SI_PREFIXES:
+        raise ProtocolError(f"unsupported SI prefix/unit in {text!r}")
+    return q.value * SI_PREFIXES[prefix]
+
+
+def _extract_spec_value(spec, response: str) -> str:
+    if spec.name == "output.state":
+        return parse_legacy_response(response)["STATE"]
+    if spec.name == "clock.source":
+        parsed = parse_legacy_response(response)
+        for key in ("arg0", "SOURCE", "SRC"):
+            if key in parsed:
+                return parsed[key]
+    if spec.parameter is None:
+        parsed = parse_legacy_response(response)
+        if "arg0" in parsed:
+            return parsed["arg0"]
+        return response
+    # Nested grouped parameters use the final field in readback maps.
+    parsed = parse_legacy_response(response)
+    nested = spec.parameter.replace(",", ".").upper()
+    if nested in parsed:
+        return parsed[nested]
+    return response_value(response, spec.parameter.split(",")[-1])
+
+
+def _set_verified(instrument: LinuxUsbtmc, name: str, value: str, channel: int | None) -> dict:
+    spec = get_command(name)
+    rendered = render_write(spec, value, channel)
+    instrument.write(rendered)
+    response = instrument.query_text(render_query(spec, channel))
+    actual = _extract_spec_value(spec, response)
+    if not _equivalent(value, actual):
+        raise ProtocolError(
+            f"{name} readback mismatch: requested {value!r}, got {actual!r}; response={response!r}"
+        )
+    return {"command": rendered, "requested": value, "actual": actual, "response": response}
+
+
+def _validate_output(args) -> None:
+    wave = args.waveform.upper() if args.waveform else None
+    if args.frequency and wave:
+        hz = _base_quantity(args.frequency)
+        limit = FREQUENCY_LIMITS.get(wave)
+        if hz <= 0 or (limit and hz > limit):
+            raise ProtocolError(f"{wave} frequency must be positive and no more than {limit:g} Hz")
+    if args.load:
+        load = args.load.upper()
+        if load not in {"HZ", "HIGHZ", "INF", "INFINITY"}:
+            ohms = _base_quantity(load)
+            if not 50 <= ohms <= 100000:
+                raise ProtocolError("load must be HZ or 50..100000 ohms")
+    if args.amplitude:
+        vpp = _base_quantity(args.amplitude)
+        high_z = not args.load or args.load.upper() in {"HZ", "HIGHZ", "INF", "INFINITY"}
+        maximum = 20.0 if high_z else 10.0
+        if not 0.002 <= vpp <= maximum:
+            raise ProtocolError(f"amplitude must be 0.002..{maximum:g} Vpp for the selected load")
+        offset = _base_quantity(args.offset) if args.offset else 0.0
+        rail = 10.0 if high_z else 5.0
+        if abs(offset) + vpp / 2 > rail + 1e-12:
+            raise ProtocolError("offset plus half amplitude exceeds the selected-load voltage range")
+
+
+def _run_output(instrument: LinuxUsbtmc, args) -> dict:
+    _validate_output(args)
+    channel = args.channel
+    changes = []
+    pairs = (
+        ("wave.type", args.waveform.upper() if args.waveform else None),
+        ("wave.frequency", args.frequency),
+        ("wave.amplitude", args.amplitude),
+        ("wave.offset", args.offset),
+        ("wave.phase", args.phase),
+        ("wave.duty", args.duty),
+        ("wave.symmetry", args.symmetry),
+        ("wave.width", args.width),
+        ("wave.rise", args.rise),
+        ("wave.fall", args.fall),
+        ("output.load", "HZ" if args.load and args.load.upper() in {"HIGHZ", "INF", "INFINITY"} else args.load),
+        ("output.polarity", args.polarity),
+    )
+    for name, value in pairs:
+        if value is not None:
+            changes.append(_set_verified(instrument, name, value, channel))
+    if args.disable:
+        changes.append(_set_verified(instrument, "output.state", "OFF", channel))
+    elif args.enable:
+        if args.load is None:
+            raise ProtocolError("--enable requires an explicit --load (normally HZ for a 1 Mohm scope)")
+        changes.append(_set_verified(instrument, "output.state", "ON", channel))
+    return {
+        "channel": channel,
+        "changes": changes,
+        "readback": {
+            "output": parse_legacy_response(instrument.query_text(f"C{channel}:OUTP?")),
+            "wave": parse_legacy_response(instrument.query_text(f"C{channel}:BSWV?")),
+        },
+    }
+
+
+def _set_many(instrument, channel: int | None, pairs: Sequence[tuple[str, str | None]]) -> list[dict]:
+    return [
+        _set_verified(instrument, name, value, channel)
+        for name, value in pairs if name is not None and value is not None
+    ]
+
+
+def _run_modulation(instrument, args) -> dict:
+    channel, mode = args.channel, args.type.upper()
+    if args.disable:
+        changes = [_set_verified(instrument, "modulation.state", "OFF", channel)]
+    else:
+        # The guide requires modulation to be active before accessing its
+        # type-specific fields.
+        instrument.write(f"C{channel}:MDWV {mode}")
+        changes = [{"command": f"C{channel}:MDWV {mode}"}]
+        changes.append(_set_verified(instrument, "modulation.state", "ON", channel))
+        changes.extend(_set_many(instrument, channel, [
+            (f"modulation.{mode.lower()}.source", args.source),
+            (f"modulation.{mode.lower()}.shape", args.shape),
+            (f"modulation.{mode.lower()}.frequency", args.frequency),
+            ("modulation.am.depth" if mode == "AM" else
+             "modulation.fm.deviation" if mode == "FM" else
+             "modulation.pm.deviation" if mode == "PM" else
+             "modulation.pwm.deviation" if mode == "PWM" else None, args.depth or args.deviation),
+            ("modulation.fsk.hop_frequency" if mode == "FSK" else None, args.hop_frequency),
+        ]))
+    return {"channel": channel, "type": mode, "changes": changes,
+            "readback": parse_legacy_response(instrument.query_text(f"C{channel}:MDWV?"))}
+
+
+def _run_sweep(instrument, args) -> dict:
+    pairs = [
+        ("sweep.start", args.start), ("sweep.stop", args.stop),
+        ("sweep.time", args.time), ("sweep.spacing", args.spacing),
+        ("sweep.direction", args.direction), ("sweep.trigger_source", args.trigger_source),
+        ("sweep.steps", args.steps),
+    ]
+    changes = _set_many(instrument, args.channel, pairs)
+    changes.append(_set_verified(instrument, "sweep.state", "ON" if args.enable else "OFF", args.channel))
+    return {"changes": changes, "readback": parse_legacy_response(instrument.query_text(f"C{args.channel}:SWWV?"))}
+
+
+def _run_burst(instrument, args) -> dict:
+    changes = _set_many(instrument, args.channel, [
+        ("burst.mode", args.mode), ("burst.cycles", args.cycles),
+        ("burst.period", args.period), ("burst.start_phase", args.start_phase),
+        ("burst.delay", args.delay), ("burst.trigger_source", args.trigger_source),
+    ])
+    changes.append(_set_verified(instrument, "burst.state", "ON" if args.enable else "OFF", args.channel))
+    return {"changes": changes, "readback": parse_legacy_response(instrument.query_text(f"C{args.channel}:BTWV?"))}
+
+
+def _load_samples(path: Path) -> list[float]:
+    values: list[float] = []
+    for line_no, line in enumerate(path.read_text().splitlines(), 1):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        for item in re.split(r"[,;\s]+", line):
+            try:
+                value = float(item)
+            except ValueError as exc:
+                raise ProtocolError(f"{path}:{line_no}: invalid sample {item!r}") from exc
+            if not math.isfinite(value) or not -1 <= value <= 1:
+                raise ProtocolError(f"{path}:{line_no}: sample {value!r} is outside [-1,1]")
+            values.append(value)
+    if not 8 <= len(values) <= 8_000_000:
+        raise ProtocolError("SDG2122X arbitrary waveforms require 8..8,000,000 samples")
+    return values
+
+
+def _run_arb(instrument, args):
+    if args.arb_command == "list":
+        command = "STL? USER" if args.user else "STL? BUILDIN"
+        return {"command": command, "response": instrument.query_text(command, max_bytes=16 * 1024 * 1024)}
+    if args.arb_command == "select":
+        key = "arb.index" if args.name.isdigit() else "arb.name"
+        return _set_verified(instrument, key, args.name, args.channel)
+    if not args.yes:
+        raise ProtocolError("arb upload writes instrument storage; rerun with --yes")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,32}", args.name):
+        raise ProtocolError("waveform name must contain 1..32 safe ASCII filename characters")
+    samples = _load_samples(args.file)
+    unsigned = [max(0, min(65535, round((value + 1.0) * 32767.5))) for value in samples]
+    payload = "".join(f"{value:04x}" for value in unsigned)
+    fields = [f'WVNM,"{args.name}"']
+    for key, value in (("FREQ", args.frequency), ("AMPL", args.amplitude),
+                       ("OFST", args.offset), ("PHASE", args.phase)):
+        if value is not None:
+            fields.append(f"{key},{value}")
+    fields.append(f"WAVEDATA,b'0x{payload}'")
+    command = f"C{args.channel}:WVDT " + ",".join(fields)
+    instrument.write(command)
+    result = {"samples": len(samples), "name": args.name, "channel": args.channel}
+    if args.select:
+        result["selection"] = _set_verified(instrument, "arb.name", args.name, args.channel)
+    return result
+
+
+def _run_batch(instrument, lines) -> None:
+    for line_number, line in enumerate(lines, 1):
+        command = line.strip()
+        if not command or command.startswith("#"):
+            continue
+        try:
+            if "?" in command.split(" ", 1)[0]:
+                print(instrument.query_text(command))
+            else:
+                instrument.write(command)
+        except Sdg2122Error as exc:
+            raise ProtocolError(f"batch line {line_number}: {exc}") from exc
+
+
+def run(args) -> int:
+    if args.command == "list":
+        _json([asdict(device) | {"path": str(device.path)} for device in discover_devices()])
+        return 0
+    if args.command == "commands":
+        if args.commands_command == "show":
+            _json(get_command(args.name).as_dict())
+        elif args.commands_command == "audit":
+            _json({
+                "entries": len(COMMANDS),
+                "queryable": sum(s.queryable for s in COMMANDS.values()),
+                "writable": sum(s.writable for s in COMMANDS.values()),
+                "actions": sum(s.action for s in COMMANDS.values()),
+                "sdg2122_compatible": sum(s.sdg2122 for s in COMMANDS.values()),
+                "sections": sorted({s.section for s in COMMANDS.values()}),
+            })
+        else:
+            specs = list(COMMANDS.values())
+            if args.section:
+                needle = args.section.lower()
+                specs = [s for s in specs if needle in f"{s.section} {s.name} {s.description}".lower()]
+            if args.queryable:
+                specs = [s for s in specs if s.queryable]
+            if args.writable:
+                specs = [s for s in specs if s.writable]
+            _json([s.as_dict() for s in specs])
+        return 0
+    if args.command == "recover":
+        device = choose_device(args.device, args.serial)
+        probes = []
+        for attempt in range(1, args.attempts + 1):
+            try:
+                with LinuxUsbtmc(
+                    device, timeout_ms=args.timeout,
+                    command_delay_ms=args.command_delay,
+                    clear_on_open=False, eom_enable=not args.no_eom,
+                ) as instrument:
+                    identity = instrument.query_text("*IDN?", retries=0)
+                _json({"healthy": True, "attempts": probes + [{"attempt": attempt, "identity": identity}]})
+                return 0
+            except Sdg2122Error as exc:
+                probes.append({"attempt": attempt, "error": str(exc)})
+        if not args.usb_reset:
+            raise ProtocolError(f"health probe failed; rerun with --usb-reset: {probes[-1]['error']}")
+        bus_node = reset_usb_device(device)
+        import time
+        time.sleep(2)
+        device = choose_device(args.device, args.serial)
+        with LinuxUsbtmc(
+            device, timeout_ms=args.timeout, command_delay_ms=args.command_delay,
+            clear_on_open=False, eom_enable=not args.no_eom,
+        ) as instrument:
+            identity = instrument.query_text("*IDN?", retries=1)
+        _json({"healthy": True, "usb_reset": str(bus_node), "attempts": probes, "identity": identity})
+        return 0
+
+    with _session(args) as instrument:
+        if args.command == "info":
+            device = instrument.device
+            _json({"identity": instrument.query_text("*IDN?"), "usb": asdict(device) | {"path": str(device.path)}})
+        elif args.command == "config":
+            _json(_query_snapshot(instrument))
+        elif args.command == "get":
+            spec = get_command(args.name)
+            response = instrument.query_text(render_query(spec, args.channel))
+            value = _extract_spec_value(spec, response)
+            if args.json:
+                _json({"name": spec.name, "value": value, "response": response})
+            else:
+                print(value)
+        elif args.command == "set":
+            result = _set_verified(instrument, args.name, args.value, args.channel) if not args.no_verify else {
+                "command": render_write(get_command(args.name), args.value, args.channel),
+                "verified": False,
+            }
+            if args.no_verify:
+                instrument.write(result["command"])
+            _json(result)
+        elif args.command == "action":
+            spec = get_command(args.name)
+            if spec.name in DESTRUCTIVE_ACTIONS and not args.yes:
+                raise ProtocolError(f"{spec.name} requires --yes")
+            command = render_action(spec, args.channel)
+            instrument.write(command)
+            _json({"command": command})
+        elif args.command == "raw":
+            if args.read:
+                data = instrument.query(args.instrument_command, max_bytes=args.max_bytes)
+                if args.output:
+                    args.output.write_bytes(data)
+                    _json({"output": str(args.output), "bytes": len(data)})
+                else:
+                    sys.stdout.buffer.write(data)
+                    if not data.endswith(b"\n"):
+                        sys.stdout.buffer.write(b"\n")
+            else:
+                instrument.write(args.instrument_command)
+        elif args.command == "batch":
+            if args.file == "-":
+                _run_batch(instrument, sys.stdin)
+            else:
+                with Path(args.file).open() as handle:
+                    _run_batch(instrument, handle)
+        elif args.command == "output":
+            _json(_run_output(instrument, args))
+        elif args.command == "modulate":
+            _json(_run_modulation(instrument, args))
+        elif args.command == "sweep-config":
+            _json(_run_sweep(instrument, args))
+        elif args.command == "burst-config":
+            _json(_run_burst(instrument, args))
+        elif args.command == "phase-align":
+            if not args.yes:
+                raise ProtocolError("phase-align changes both channels immediately; rerun with --yes")
+            instrument.write("EQPHASE")
+            _json({"command": "EQPHASE"})
+        elif args.command == "counter":
+            changes = _set_many(instrument, None, [
+                ("counter.reference", args.reference), ("counter.trigger", args.trigger),
+                ("counter.coupling", args.coupling), ("counter.hfr", args.hfr),
+                ("counter.state", "ON" if args.enable else "OFF" if args.disable else None),
+            ])
+            _json({"changes": changes, "readback": parse_legacy_response(instrument.query_text("FCNT?"))})
+        elif args.command == "arb":
+            _json(_run_arb(instrument, args))
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = _build_parser()
+    try:
+        return run(parser.parse_args(argv))
+    except (Sdg2122Error, OSError) as exc:
+        print(f"sdg2122: error: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

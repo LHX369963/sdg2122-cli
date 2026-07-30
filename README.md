@@ -1,0 +1,192 @@
+# SIGLENT SDG2122X CLI
+
+`sdg2122` is a typed Linux USBTMC command-line client for the two-channel
+SIGLENT SDG2122X function/arbitrary waveform generator. It is designed for
+repeatable bench automation rather than ad-hoc SCPI strings.
+
+The connected implementation target is:
+
+```text
+Siglent Technologies,SDG2122X,SDG2XCAC2R0658,2.01.01
+USB f4ec:ee38
+```
+
+## Coverage
+
+- Automatic SDG2122X discovery by USB identity or serial
+- `list`, `info`, `config`, `recover`, `commands`, `get`, `set`, `action`,
+  `raw`, and `batch` workflows
+- 108 typed catalog entries spanning output, basic waves, modulation, sweep,
+  burst, arbitrary waves, phase alignment, clock, counter, coupling, and
+  protection
+- High-level `output`, `modulate`, `sweep-config`, `burst-config`,
+  `phase-align`, `counter`, and `arb` workflows
+- Write/readback verification instead of assuming a successful configuration
+- Local SDG2122X frequency, output-load, amplitude, and offset guardrails
+- State-restoring SDG2122X-to-SDS824X HD connected acceptance tool
+
+Firmware updates, bootloaders, option unlocking, and reflashing are deliberately
+out of scope.
+
+## Install
+
+Linux, Python 3.10 or newer, and the kernel `usbtmc` driver are required.
+
+```bash
+git clone https://github.com/LHX369963/sdg2122-cli.git
+cd sdg2122-cli
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e '.[test]'
+```
+
+Install the persistent device rule once:
+
+```bash
+sudo install -m 0644 udev/99-siglent-sdg2122-usbtmc.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules
+sudo udevadm trigger --subsystem-match=usb
+```
+
+Reconnect USB if the existing node does not change to group `plugdev`. Routine
+generator operation must not use `sudo`.
+
+## Start safely
+
+The fixed bench wiring is SDG CH1 to SDS824 C1 and SDG CH2 to SDS824 C2. Both
+scope inputs are high impedance (1 Mohm), so generator load compensation must
+normally be `HZ`, not `50`.
+
+```bash
+sdg2122 list
+sdg2122 --serial SDG2XCAC2R0658 info
+sdg2122 --serial SDG2XCAC2R0658 config
+```
+
+Before an automated stimulus, confirm identity, wiring, both output states,
+both load settings, and the receiver's safe voltage range. End every test with:
+
+```bash
+sdg2122 --serial SDG2XCAC2R0658 set output.state OFF --channel 1
+sdg2122 --serial SDG2XCAC2R0658 set output.state OFF --channel 2
+sdg2122 --serial SDG2XCAC2R0658 set output.load HZ --channel 1
+sdg2122 --serial SDG2XCAC2R0658 set output.load HZ --channel 2
+```
+
+## Common workflows
+
+### Basic outputs
+
+`--enable` requires an explicit load so a forgotten 50-ohm/high-Z assumption
+cannot silently double the physical voltage.
+
+```bash
+sdg2122 output --channel 1 --waveform sine \
+  --frequency 1kHz --amplitude 2Vpp --offset 0V --phase 0 \
+  --load HZ --enable
+
+sdg2122 output --channel 2 --waveform square \
+  --frequency 10kHz --amplitude 1Vpp --offset 0V --duty 40 \
+  --load HZ --enable
+
+sdg2122 output --channel 1 --disable
+```
+
+The command emits JSON containing every requested change and final `OUTP?` /
+`BSWV?` readback. A mismatch is an error.
+
+### Typed command catalog
+
+```bash
+sdg2122 commands audit
+sdg2122 commands list --section modulation
+sdg2122 commands show wave.frequency
+
+sdg2122 get wave.frequency --channel 2 --json
+sdg2122 set wave.frequency 2MHz --channel 2
+sdg2122 get protection.status
+```
+
+Use typed catalog names before `raw`. `set` verifies the enclosing legacy
+snapshot (`OUTP?`, `BSWV?`, `MDWV?`, and so on) after every write.
+
+### Modulation, sweep, and burst
+
+```bash
+sdg2122 modulate am --channel 1 --source INT --shape SINE \
+  --frequency 1kHz --depth 50 --enable
+sdg2122 modulate fm --channel 1 --source INT --shape SINE \
+  --frequency 1kHz --deviation 5kHz --enable
+sdg2122 modulate fm --channel 1 --disable
+
+sdg2122 sweep-config --channel 1 --start 100Hz --stop 10kHz \
+  --time 1s --spacing LOG --direction UP --enable
+sdg2122 sweep-config --channel 1 --disable
+
+sdg2122 burst-config --channel 1 --mode NCYC --cycles 5 \
+  --period 10ms --trigger-source INT --enable
+sdg2122 burst-config --channel 1 --disable
+```
+
+Only one of modulation, sweep, and burst should be active on a channel. Disable
+the previous mode before enabling another.
+
+### Phase, counter, and arbitrary waves
+
+```bash
+sdg2122 phase-align --yes
+sdg2122 counter --enable --coupling AC --hfr OFF
+sdg2122 counter
+
+sdg2122 arb list
+sdg2122 arb list --user
+sdg2122 arb select Cardiac --channel 1
+sdg2122 arb upload samples.csv --name TEST_WAVE --channel 1 \
+  --frequency 1kHz --amplitude 2Vpp --offset 0V --select --yes
+```
+
+Upload input is text or CSV with 8 to 8,000,000 normalized samples in `[-1,1]`.
+Uploads require `--yes` because they modify waveform storage.
+
+## Recovery and diagnostics
+
+This unit rejects the USBTMC class `CLEAR` request on its present firmware;
+therefore normal sessions intentionally do not clear on open. `--clear-on-open`
+exists only for protocol diagnosis.
+
+```bash
+sdg2122 recover
+sdg2122 recover --usb-reset
+```
+
+The second form resets only the USB device after repeated failed `*IDN?`
+probes. It does not reset generator settings. Use `raw` only when a task has no
+typed command:
+
+```bash
+sdg2122 raw 'C1:BSWV?' --read
+sdg2122 batch commands.scpi
+```
+
+## Verify
+
+```bash
+python -m pytest
+python tools/live_acceptance.py identity
+python tools/live_acceptance.py levels
+```
+
+Connected reports are written under `validation/`; see
+[`docs/validation.md`](docs/validation.md) for evidence and limitations.
+
+The repository-tracked Codex Skill is `skills/sdg2122-cli`. Install its
+discovery link with:
+
+```bash
+mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills"
+ln -sfn "$(pwd)/skills/sdg2122-cli" \
+  "${CODEX_HOME:-$HOME/.codex}/skills/sdg2122-cli"
+```
+
+Official references are retained in `docs/official/`.

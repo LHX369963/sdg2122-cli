@@ -1,0 +1,4 @@
+interface:
+  display_name: "SIGLENT SDG2122X CLI"
+  short_description: "Safely operate and validate the SDG2122X generator"
+  default_prompt: "Use $sdg2122-cli to configure and verify the connected SDG2122X safely."
