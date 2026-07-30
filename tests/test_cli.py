@@ -354,7 +354,7 @@ def test_harmonic_apply_uses_one_transaction_without_harmonic_queries(monkeypatc
 
 
 @pytest.mark.parametrize("tone", [
-    "1:0.1V:0", "11:0.1V:0", "16:0.1V:0", "2:0V:0",
+    "1:0.1V:0", "9:0.1V:0", "16:0.1V:0", "2:0V:0",
     "2:0.1V:361", "bad",
 ])
 def test_harmonic_apply_rejects_invalid_tones(tone):

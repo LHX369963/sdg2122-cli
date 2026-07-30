@@ -164,7 +164,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     harmonic = sub.add_parser(
         "harmonic-apply",
-        help="atomically configure one sine plus 2nd..10th harmonics",
+        help="atomically configure one sine plus verified 2nd..8th harmonics",
     )
     harmonic.add_argument("--channel", type=int, required=True, choices=(1, 2))
     harmonic.add_argument("--frequency", required=True)
@@ -595,9 +595,9 @@ def _parse_harmonic_tones(values: Sequence[str]) -> list[dict]:
             order = int(fields[0])
         except ValueError as exc:
             raise ProtocolError("harmonic order must be an integer") from exc
-        if not 2 <= order <= 10:
+        if not 2 <= order <= 8:
             raise ProtocolError(
-                "harmonic order must be 2..10 on the SDG2122X"
+                "harmonic order must be 2..8 for repeatable unattended use"
             )
         if order in orders:
             raise ProtocolError(f"duplicate harmonic order {order}")
@@ -720,7 +720,7 @@ def _run_harmonic_apply(instrument: LinuxUsbtmc, args) -> dict:
 
     harmonic_write("harmonic.state", "OFF")
     harmonic_write("harmonic.type", "ALL")
-    for order in range(2, 11):
+    for order in range(2, 9):
         harmonic_write(
             "harmonic.config",
             f"{order},HARMAMP,0,HARMPHASE,0",

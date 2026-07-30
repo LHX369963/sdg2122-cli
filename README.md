@@ -101,7 +101,7 @@ The command emits JSON containing every requested change and final `OUTP?` /
 
 ### Harmonic waveform in one USB session
 
-`harmonic-apply` configures the fundamental and supported 2nd–10th harmonic
+`harmonic-apply` configures the fundamental and repeatable 2nd–8th harmonic
 registers without reopening USBTMC between writes. This avoids the endpoint
 instability seen when firmware `2.01.01.23R8` is driven by many short-lived
 processes. `--tone` is repeatable and uses
@@ -111,7 +111,7 @@ processes. `--tone` is repeatable and uses
 sdg2122 harmonic-apply --channel 1 \
   --frequency 10kHz --fundamental-amplitude 1.19688Vpp \
   --offset 0V --phase 0 --load 50 \
-  --tone 8:0.592631668V:0 --tone 10:0.297429098V:0 \
+  --tone 8:0.592631668V:0 \
   --disable
 ```
 
@@ -119,11 +119,14 @@ The transaction mutes the output first, clears unused harmonic orders, applies
 the requested tones, and verifies the stable `OUTP?` and `BSWV?` snapshots.
 It deliberately does not issue `HARM?`, which is unreliable on the tested
 firmware. Use downstream measurement when harmonic amplitude evidence matters.
-The SDG2000X data sheet specifies a maximum harmonic order of 10. Connected
-tests physically validated orders 9 and 10 when every HARM transaction was
-followed by a mandatory 10-second USB quiet period. A generic family manual
-states 16, but a guarded nonzero order-16 write wedged firmware
-`2.01.01.23R8` even with the output off and required a mains restart.
+The unattended path deliberately stops at order 8. Guarded order-9 and
+order-10 trials each produced one correct FPGA measurement, but a repeated
+order-10 run wedged the endpoint even after a separate confirmed reset; they
+are therefore not repeatable capabilities.
+The SDG2000X data sheet specifies a maximum harmonic order of 10, but connected
+repeat testing supports only orders through 8 for this firmware. Order 10 was
+not repeatable, and a guarded nonzero order-16 write wedged the endpoint even
+with the output off and required a mains restart.
 
 ### Typed command catalog
 
