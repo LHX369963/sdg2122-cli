@@ -296,11 +296,32 @@ def test_harmonic_composite_readback():
 
 def test_harmonic_apply_uses_one_transaction_without_harmonic_queries(monkeypatch):
     class HarmonicInstrument(FakeInstrument):
+        harmonic_state = "OFF"
+
         def write(self, command, **kwargs):
             super().write(command, **kwargs)
             if command.startswith("C1:BSWV "):
-                self.wave = command.replace("C1:BSWV ", "C1:BSWV ", 1)
+                parameter, value = command.split(" ", 1)[1].split(",", 1)
+                wave = cli.parse_legacy_response(self.wave)
+                wave[parameter] = value
+                self.wave = "C1:BSWV " + ",".join(
+                    item
+                    for key in ("WVTP", "FRQ", "AMP", "OFST", "PHSE")
+                    for item in (key, wave[key])
+                )
+            if command == "C1:HARM HARMSTATE,ON":
+                self.harmonic_state = "ON"
             return len(command)
+
+        def query_text(self, command, **kwargs):
+            if command == "C1:HARM?":
+                self.commands.append(command)
+                return (
+                    f"C1:HARM HARMSTATE,{self.harmonic_state},HARMTYPE,ALL,"
+                    "HARMORDER,8,HARMAMP,0.592631668V,HARMDBC,-6dBc,"
+                    "HARMPHASE,12.5"
+                )
+            return super().query_text(command, **kwargs)
 
     monkeypatch.setattr(cli.time, "sleep", lambda _: None)
     fake = HarmonicInstrument()
@@ -311,16 +332,21 @@ def test_harmonic_apply_uses_one_transaction_without_harmonic_queries(monkeypatc
         "--offset", "0V", "--phase", "0",
         "--load", "50",
         "--tone", "8:0.592631668V:12.5",
-        "--tone", "16:0.297429098V:270",
+        "--tone", "7:0.297429098V:270",
         "--disable",
     ])
     result = cli._run_harmonic_apply(fake, args)
     assert result["readback"]["output"]["STATE"] == "OFF"
     assert result["readback"]["output"]["LOAD"] == "50"
     assert result["readback"]["wave"]["FRQ"] == "10000"
-    assert result["tones"][0]["order"] == 8
-    assert sum(command.endswith("?") for command in fake.commands) == 2
+    assert [tone["order"] for tone in result["tones"]] == [7, 8]
+    assert sum(command.endswith("?") for command in fake.commands) == 10
+    assert result["post_harmonic_identity"].startswith("Siglent Technologies")
     assert not any("HARM?" in command for command in fake.commands)
+    assert not any(
+        command.startswith("C1:BSWV WVTP,SINE,FRQ,")
+        for command in fake.commands
+    )
     assert any(
         "HARMORDER,8,HARMAMP,0.592631668,HARMPHASE,12.5" in command
         for command in fake.commands
@@ -328,11 +354,22 @@ def test_harmonic_apply_uses_one_transaction_without_harmonic_queries(monkeypatc
 
 
 @pytest.mark.parametrize("tone", [
-    "1:0.1V:0", "17:0.1V:0", "2:0V:0", "2:0.1V:361", "bad",
+    "1:0.1V:0", "11:0.1V:0", "16:0.1V:0", "2:0V:0",
+    "2:0.1V:361", "bad",
 ])
 def test_harmonic_apply_rejects_invalid_tones(tone):
     with pytest.raises(ProtocolError):
         cli._parse_harmonic_tones([tone])
+
+
+def test_harmonic_hold_requires_blackout_recovery_time():
+    args = cli._build_parser().parse_args([
+        "harmonic-apply", "--channel", "1",
+        "--frequency", "10kHz", "--fundamental-amplitude", "1Vpp",
+        "--load", "50", "--enable", "--hold-seconds", "9.9",
+    ])
+    with pytest.raises(ProtocolError, match="at least 10"):
+        cli._run_harmonic_apply(FakeInstrument(), args)
 
 
 def test_phase_locked_alias_uses_firmware_spelling():

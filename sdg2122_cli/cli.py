@@ -43,6 +43,7 @@ NEGATIVE_QUANTITY_OPTIONS = {
     "--deviation", "--depth",
 }
 NEGATIVE_POSITIONAL_SENTINEL = "__SDG2122_NEGATIVE__"
+POST_HARM_QUIET_SECONDS = 10.0
 
 
 def _add_connection(parser: argparse.ArgumentParser) -> None:
@@ -163,7 +164,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     harmonic = sub.add_parser(
         "harmonic-apply",
-        help="atomically configure one sine plus 2nd..16th harmonics",
+        help="atomically configure one sine plus 2nd..10th harmonics",
     )
     harmonic.add_argument("--channel", type=int, required=True, choices=(1, 2))
     harmonic.add_argument("--frequency", required=True)
@@ -178,6 +179,10 @@ def _build_parser() -> argparse.ArgumentParser:
     hstate = harmonic.add_mutually_exclusive_group(required=True)
     hstate.add_argument("--enable", action="store_true")
     hstate.add_argument("--disable", action="store_true")
+    harmonic.add_argument(
+        "--hold-seconds", type=float,
+        help="with --enable, keep output on in this USB session, then turn it off",
+    )
 
     mod = sub.add_parser("modulate", help="configure AM/FM/PM/PWM/ASK/FSK/PSK/DSBAM")
     mod.add_argument("type", choices=("am", "fm", "pm", "pwm", "ask", "fsk", "psk", "dsbam"))
@@ -590,8 +595,10 @@ def _parse_harmonic_tones(values: Sequence[str]) -> list[dict]:
             order = int(fields[0])
         except ValueError as exc:
             raise ProtocolError("harmonic order must be an integer") from exc
-        if not 2 <= order <= 16:
-            raise ProtocolError("harmonic order must be 2..16")
+        if not 2 <= order <= 10:
+            raise ProtocolError(
+                "harmonic order must be 2..10 on the SDG2122X"
+            )
         if order in orders:
             raise ProtocolError(f"duplicate harmonic order {order}")
         amplitude = _base_quantity(fields[1])
@@ -612,6 +619,17 @@ def _parse_harmonic_tones(values: Sequence[str]) -> list[dict]:
 def _run_harmonic_apply(instrument: LinuxUsbtmc, args) -> dict:
     """Apply a complete harmonic waveform in one USBTMC session."""
     tones = _parse_harmonic_tones(args.tone)
+    if args.hold_seconds is not None:
+        if not args.enable:
+            raise ProtocolError("--hold-seconds requires --enable")
+        if (
+            not math.isfinite(args.hold_seconds)
+            or args.hold_seconds < POST_HARM_QUIET_SECONDS
+        ):
+            raise ProtocolError(
+                f"--hold-seconds must be at least "
+                f"{POST_HARM_QUIET_SECONDS:g} seconds"
+            )
     output_args = argparse.Namespace(
         waveform="sine", frequency=args.frequency,
         amplitude=args.fundamental_amplitude, offset=args.offset,
@@ -642,59 +660,31 @@ def _run_harmonic_apply(instrument: LinuxUsbtmc, args) -> dict:
             # but does not tolerate a HARM? query after each one.
             time.sleep(0.12)
 
-    # Mute first. Any partial failure therefore leaves the output off.
-    write(render_write(get_command("output.state"), "OFF", channel))
-    load_spec = get_command("output.load")
-    write(render_write(
-        load_spec, _canonical_value(load_spec, load), channel,
-    ))
-    base_fields = (
-        ("WVTP", "SINE"),
-        ("FRQ", _canonical_value(get_command("wave.frequency"), args.frequency)),
-        ("AMP", _canonical_value(
-            get_command("wave.amplitude"), args.fundamental_amplitude,
-        )),
-        ("OFST", _canonical_value(get_command("wave.offset"), args.offset)),
-        ("PHSE", _canonical_value(get_command("wave.phase"), args.phase)),
-    )
-    write(
-        f"C{channel}:BSWV "
-        + ",".join(value for pair in base_fields for value in pair)
-    )
+    # Mute first. Any partial failure therefore leaves the output off.  Do not
+    # combine multiple BSWV fields in one write: connected diagnosis showed
+    # that this old firmware accepts that write but wedges on the next query.
+    for name, value in (
+        ("output.state", "OFF"),
+        ("output.load", load),
+        ("wave.type", "SINE"),
+        ("wave.frequency", args.frequency),
+        ("wave.amplitude", args.fundamental_amplitude),
+        ("wave.offset", args.offset),
+        ("wave.phase", args.phase),
+    ):
+        result = _set_verified(instrument, name, value, channel)
+        writes.append(result["command"])
 
-    def harmonic_write(name: str, value: str) -> None:
-        spec = get_command(name)
-        write(
-            render_write(spec, _canonical_value(spec, value), channel),
-            harmonic=True,
-        )
-
-    harmonic_write("harmonic.state", "OFF")
-    harmonic_write("harmonic.type", "ALL")
-    for order in range(2, 17):
-        harmonic_write(
-            "harmonic.config",
-            f"{order},HARMAMP,0,HARMPHASE,0",
-        )
-    for tone in tones:
-        harmonic_write(
-            "harmonic.config",
-            f"{tone['order']},HARMAMP,{tone['amplitude_vpp']:.15g},"
-            f"HARMPHASE,{tone['phase_deg']:.15g}",
-        )
-    harmonic_write("harmonic.state", "ON")
-    # HARMSTATE,ON is the slowest transition on 2.01.01.23R8. Querying even
-    # an unrelated snapshot immediately afterwards can time out the endpoint.
-    time.sleep(1.0)
-    if args.enable:
-        write(render_write(get_command("output.state"), "ON", channel))
-
+    # Verify every stable base/output field before entering HARM mode.
+    # Connected diagnosis showed that querying OUTP? after the complete HARM
+    # transaction can wedge this firmware even though the same query is sound
+    # here.
     output_response = instrument.query_text(f"C{channel}:OUTP?")
     wave_response = instrument.query_text(f"C{channel}:BSWV?")
     output = parse_legacy_response(output_response)
     wave = parse_legacy_response(wave_response)
     expected = {
-        "STATE": "ON" if args.enable else "OFF",
+        "STATE": "OFF",
         "LOAD": load,
         "WVTP": "SINE",
         "FRQ": args.frequency,
@@ -720,12 +710,75 @@ def _run_harmonic_apply(instrument: LinuxUsbtmc, args) -> dict:
         raise ProtocolError(
             f"harmonic-apply base/output readback mismatch: {mismatches}"
         )
+
+    def harmonic_write(name: str, value: str) -> None:
+        spec = get_command(name)
+        write(
+            render_write(spec, _canonical_value(spec, value), channel),
+            harmonic=True,
+        )
+
+    harmonic_write("harmonic.state", "OFF")
+    harmonic_write("harmonic.type", "ALL")
+    for order in range(2, 11):
+        harmonic_write(
+            "harmonic.config",
+            f"{order},HARMAMP,0,HARMPHASE,0",
+        )
+    for tone in tones:
+        harmonic_write(
+            "harmonic.config",
+            f"{tone['order']},HARMAMP,{tone['amplitude_vpp']:.15g},"
+            f"HARMPHASE,{tone['phase_deg']:.15g}",
+        )
+    identity = None
+    if args.enable:
+        # OUTP must be enabled before HARMSTATE. The firmware then enters a
+        # several-second USB blackout; callers must observe the quiet period.
+        write(render_write(get_command("output.state"), "ON", channel))
+        harmonic_write("harmonic.state", "ON")
+        if args.hold_seconds is not None:
+            time.sleep(args.hold_seconds)
+            write(render_write(get_command("output.state"), "OFF", channel))
+            harmonic_write("harmonic.state", "OFF")
+        time.sleep(POST_HARM_QUIET_SECONDS)
+        identity = instrument.query_text("*IDN?")
+        if "SDG2122X" not in identity:
+            raise ProtocolError(
+                f"unexpected identity after HARM settle: {identity!r}"
+            )
+        if args.hold_seconds is not None:
+            final_output = parse_legacy_response(
+                instrument.query_text(f"C{channel}:OUTP?")
+            )
+            if final_output.get("STATE") != "OFF":
+                raise ProtocolError(
+                    "output did not read back OFF after harmonic hold"
+                )
+    else:
+        # HARM writes are accepted immediately but firmware 2.01.01.23R8
+        # remains unable to answer a new USB query for several seconds.  Do
+        # not return a deceptively successful command that makes the caller's
+        # next operation look like a permanent endpoint wedge.
+        time.sleep(POST_HARM_QUIET_SECONDS)
+        identity = instrument.query_text("*IDN?")
+        if "SDG2122X" not in identity:
+            raise ProtocolError(
+                f"unexpected identity after HARM settle: {identity!r}"
+            )
     return {
         "channel": channel,
         "writes": writes,
         "tones": tones,
         "readback": {"output": output, "wave": wave},
-        "harmonic_readback": "skipped: tested firmware HARM? is unreliable",
+        "requested_final_output_state": (
+            "OFF_AFTER_HOLD" if args.hold_seconds is not None
+            else "ON" if args.enable else "OFF"
+        ),
+        "post_harmonic_readback": (
+            "skipped: tested firmware can wedge on queries after HARM writes"
+        ),
+        "post_harmonic_identity": identity,
     }
 
 
