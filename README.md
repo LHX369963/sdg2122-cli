@@ -220,9 +220,13 @@ python tools/live_acceptance.py waveforms
 python tools/live_acceptance.py modes
 python tools/live_acceptance.py phase
 python tools/live_acceptance.py arb
+python tools/live_acceptance.py performance
 ```
 
 Run one connected group at a time and inspect its report before continuing.
+The `performance` group characterizes the installed 1 Mohm path from 10 kHz
+through 120 MHz, 20 mVpp through 20 Vpp at 10 kHz, and 100 kHz square-wave
+edges. It is not a substitute for the datasheet's 50-ohm calibration fixture.
 The runner restores the scope settings it changed, then leaves both generator
 channels in a deterministic safe baseline: sine, 1 kHz, 2 Vpp, 0 V offset,
 0° phase, `HZ` load, output off, with modulation/sweep/burst disabled.

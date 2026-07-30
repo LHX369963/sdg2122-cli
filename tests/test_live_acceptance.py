@@ -43,3 +43,15 @@ def test_phase_difference_from_synchronized_csv(tmp_path):
     _write_sine(c2, 90)
     # The exp(-jwt) DFT convention reports a positive phase lead.
     assert live._phase_difference(c1, c2, 1000) == pytest.approx(90, abs=0.05)
+
+
+def test_performance_group_is_exposed():
+    assert "performance" in live.GROUPS
+
+
+@pytest.mark.parametrize(
+    ("requested", "expected"),
+    ((2.5e-8, 5e-8), (8.4e-9, 1e-8), (5e-9, 5e-9), (2e-5, 2e-5)),
+)
+def test_scope_125_at_least(requested, expected):
+    assert live._scope_125_at_least(requested) == pytest.approx(expected)

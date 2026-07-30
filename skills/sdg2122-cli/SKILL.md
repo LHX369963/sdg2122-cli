@@ -117,11 +117,15 @@ python tools/live_acceptance.py waveforms
 python tools/live_acceptance.py modes
 python tools/live_acceptance.py phase
 python tools/live_acceptance.py arb
+python tools/live_acceptance.py performance
 ```
 
 Inspect the JSON under `validation/` before proceeding. Do not claim frequency
 range, flatness, phase, modulation depth/deviation, sweep endpoints, burst
 timing, or arbitrary-wave fidelity beyond the retained scope evidence.
+Treat `performance` as characterization of the installed 1 Mohm path. The
+datasheet flatness and edge limits use 50 ohms, so high-impedance roll-off
+cannot establish generator-only compliance.
 
 ## Handle failures without losing the task
 

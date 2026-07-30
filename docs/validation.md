@@ -24,7 +24,7 @@ the run failed.
 
 ## Current status
 
-Six public-CLI acceptance groups completed on 2026-07-30. Each accepted report
+Seven public-CLI acceptance groups completed on 2026-07-30. Each accepted report
 records successful generator cleanup and all 17 scope-state restoration
 operations:
 
@@ -43,9 +43,18 @@ operations:
 - [`arb.json`](../validation/arb.json): built-in Cardiac output measured about
   1.76 Vpp on both channels; see
   [`arb-cardiac.png`](../validation/arb-cardiac.png).
+- [`performance.json`](../validation/performance.json): both channels completed
+  a 10 kHz–120 MHz high-impedance sine sweep, a 20 mVpp–20 Vpp amplitude
+  matrix at 10 kHz, and a 100 kHz square-edge check. Channel tracking stayed
+  within 0.28 dB. At 100 MHz the installed 1 Mohm path read -1.85/-2.07 dB
+  relative to 10 kHz, and at 120 MHz it read -1.63/-1.89 dB. The measured
+  100 kHz rise/fall times were 8.94–9.06 ns.
 
-These results demonstrate only the listed safe operating points, not full
-bandwidth, flatness, modulation accuracy, sweep endpoint accuracy, or general
+The high-frequency roll-off is a result for the complete generator/cable/
+oscilloscope 1 Mohm path. The datasheet's ±0.3/±0.4 dB flatness and 9 ns edge
+conditions specify a 50-ohm load, so this setup cannot isolate generator-only
+datasheet compliance. These results also do not establish traceable ppm
+frequency accuracy, modulation accuracy, sweep endpoint accuracy, or general
 arbitrary-wave fidelity.
 
 The firmware rejects USBTMC `CLEAR`, uses a stale response bTag and delayed
@@ -85,5 +94,7 @@ check after the recovery experiments measured only 15.6 mVpp on C1 and
 4. `modes`: AM, FM, sweep, and N-cycle burst behavior.
 5. `phase`: synchronized two-channel 0°, 30°, 90°, and 180° records.
 6. `arb`: built-in arbitrary-wave selection and two-channel physical output.
+7. `performance`: high-impedance amplitude/frequency characterization and
+   square-edge diagnostics on both installed paths.
 
 Run only one group at a time and inspect its JSON before continuing.

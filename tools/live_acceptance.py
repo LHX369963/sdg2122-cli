@@ -20,7 +20,7 @@ SDS_ROOT = ROOT.parent / "sds824"
 SDS = SDS_ROOT / ".venv/bin/sds824"
 SDG_SERIAL = "SDG2XCAC2R0658"
 SDS_SERIAL = "SDS08A0XA08269"
-GROUPS = ("identity", "levels", "waveforms", "modes", "phase", "arb")
+GROUPS = ("identity", "levels", "waveforms", "modes", "phase", "arb", "performance")
 
 
 def command(argv: list[str], *, expect_json: bool = True) -> dict:
@@ -396,6 +396,208 @@ def arb(report: dict) -> None:
     report["steps"].append(sds("screenshot", report["screenshot"]))
     for channel in (1, 2):
         measure_channel(report, channel)
+
+
+def _configure_scope_axes(report: dict, *, scale: float, timebase: float) -> None:
+    report["steps"].append(sds("set", "timebase.scale", f"{timebase:.12g}"))
+    for channel in (1, 2):
+        report["steps"].append(sds(
+            "set", "channel.n.scale", f"{scale:.12g}", "--n", str(channel),
+        ))
+        report["steps"].append(sds(
+            "set", "channel.n.offset", "0", "--n", str(channel),
+        ))
+    time.sleep(0.25)
+
+
+def _scope_125_at_least(value: float) -> float:
+    """Round upward to an oscilloscope 1-2-5 scale value."""
+    exponent = math.floor(math.log10(value))
+    decade = 10.0 ** exponent
+    normalized = value / decade
+    for step in (1.0, 2.0, 5.0, 10.0):
+        if normalized <= step * (1 + 1e-12):
+            return step * decade
+    raise AssertionError("unreachable")
+
+
+def _performance_measurement(channel: int, scale: float) -> dict:
+    records = {
+        metric: sds("measure", metric, "--source", f"C{channel}", "--json")
+        for metric in ("freq", "pkpk", "rms")
+    }
+    values = {
+        metric: measurement_value(record)
+        for metric, record in records.items()
+    }
+    divisions = values["pkpk"] / scale
+    if not 2.0 <= divisions <= 6.0:
+        raise RuntimeError(
+            f"C{channel} occupies {divisions:.3g} divisions at {scale:g} V/div"
+        )
+    return {
+        "channel": f"C{channel}",
+        "scale_v_per_div": scale,
+        "peak_to_peak_divisions": divisions,
+        "values": values,
+        "records": records,
+    }
+
+
+def performance(report: dict) -> None:
+    """High-impedance bench characterization, not a 50-ohm calibration."""
+    prepare_scope(report, scale="0.5", timebase="0.00005")
+    report["conditions"] = {
+        "wiring": "SDG C1/C2 directly to SDS C1/C2",
+        "scope_input": "1 Mohm, 1x, DC, full bandwidth",
+        "generator_load_setting": "HZ",
+        "warmup_or_calibration_verified": False,
+        "interpretation": (
+            "Connected bench characterization. Datasheet flatness and edge "
+            "specifications use a 50-ohm load, so these results are not a "
+            "traceable manufacturer-specification calibration."
+        ),
+    }
+
+    flatness_cases = []
+    for frequency in (
+        10_000, 100_000, 1_000_000, 10_000_000, 20_000_000,
+        40_000_000, 60_000_000, 80_000_000, 100_000_000, 120_000_000,
+    ):
+        for channel in (1, 2):
+            report["steps"].append(sdg(*basic_output(
+                channel, "sine", frequency=f"{frequency}Hz",
+                amplitude="2.5Vpp", offset="0V", phase="0",
+            )))
+        # Five periods across the ten-division display.
+        _configure_scope_axes(
+            report, scale=0.5,
+            timebase=_scope_125_at_least(max(0.5 / frequency, 2e-9)),
+        )
+        case = {
+            "requested_frequency_hz": frequency,
+            "requested_amplitude_vpp": 2.5,
+            "channels": [
+                _performance_measurement(channel, 0.5)
+                for channel in (1, 2)
+            ],
+        }
+        flatness_cases.append(case)
+
+    baselines = {
+        item["channel"]: item["values"]["pkpk"]
+        for item in flatness_cases[0]["channels"]
+    }
+    report["frequency_flatness"] = flatness_cases
+    flatness_diagnostics = report.setdefault("diagnostics", [])
+    for case in flatness_cases:
+        requested_frequency = case["requested_frequency_hz"]
+        for item in case["channels"]:
+            values = item["values"]
+            item["flatness_db_relative_10khz"] = 20 * math.log10(
+                values["pkpk"] / baselines[item["channel"]]
+            )
+            item["frequency_error_percent"] = (
+                (values["freq"] - requested_frequency)
+                / requested_frequency * 100
+            )
+            if abs(item["flatness_db_relative_10khz"]) > 0.8:
+                flatness_diagnostics.append({
+                    "kind": "high_z_flatness_over_0_8_db",
+                    "channel": item["channel"],
+                    "frequency_hz": requested_frequency,
+                    "measured_db": item["flatness_db_relative_10khz"],
+                    "interpretation": (
+                        "Diagnostic only: the manufacturer's flatness limit "
+                        "is specified into 50 ohms, not this 1 Mohm fixture."
+                    ),
+                })
+            if abs(item["frequency_error_percent"]) > 0.5:
+                raise RuntimeError(
+                    f"{item['channel']} scope frequency error exceeds 0.5% at "
+                    f"{requested_frequency:g} Hz"
+                )
+        tracking = 20 * math.log10(
+            case["channels"][1]["values"]["pkpk"]
+            / case["channels"][0]["values"]["pkpk"]
+        )
+        case["c2_to_c1_tracking_db"] = tracking
+        if abs(tracking) > 0.3:
+            flatness_diagnostics.append({
+                "kind": "channel_tracking_over_0_3_db",
+                "frequency_hz": requested_frequency,
+                "measured_db": tracking,
+            })
+
+    amplitude_cases = []
+    for amplitude, scale in (
+        (0.02, 0.005), (0.1, 0.02), (0.5, 0.1),
+        (2.0, 0.5), (10.0, 2.0), (20.0, 5.0),
+    ):
+        for channel in (1, 2):
+            report["steps"].append(sdg(*basic_output(
+                channel, "sine", frequency="10kHz",
+                amplitude=f"{amplitude}Vpp", offset="0V", phase="0",
+            )))
+        _configure_scope_axes(report, scale=scale, timebase=0.00005)
+        case = {
+            "requested_frequency_hz": 10_000,
+            "requested_amplitude_vpp": amplitude,
+            "channels": [
+                _performance_measurement(channel, scale)
+                for channel in (1, 2)
+            ],
+        }
+        for item in case["channels"]:
+            error = item["values"]["pkpk"] - amplitude
+            item["amplitude_error_vpp"] = error
+            item["amplitude_error_percent"] = error / amplitude * 100
+            # Includes oscilloscope/cable uncertainty; this is deliberately
+            # wider than the generator-only 10 kHz datasheet specification.
+            if abs(error) > max(0.04 * amplitude, 0.003):
+                raise RuntimeError(
+                    f"{item['channel']} system amplitude error exceeds bench "
+                    f"limit at {amplitude:g} Vpp"
+                )
+        amplitude_cases.append(case)
+    report["amplitude_linearity"] = amplitude_cases
+
+    for channel in (1, 2):
+        report["steps"].append(sdg(*basic_output(
+            channel, "square", frequency="100kHz",
+            amplitude="1Vpp", offset="0V", phase="0", duty="50",
+        )))
+    # Keep at least one full 100 kHz period on screen. The scope's scalar
+    # edge detector returns "****" for an isolated transition.
+    _configure_scope_axes(report, scale=0.2, timebase=1e-6)
+    edge_cases = []
+    for channel in (1, 2):
+        measurements = {
+            metric: sds(
+                "measure", metric, "--source", f"C{channel}", "--json",
+            )
+            for metric in ("pkpk", "rise", "fall")
+        }
+        values = {
+            metric: measurement_value(record)
+            for metric, record in measurements.items()
+        }
+        divisions = values["pkpk"] / 0.2
+        if not 2 <= divisions <= 6:
+            raise RuntimeError(f"C{channel} square edge is improperly ranged")
+        edge_cases.append({
+            "channel": f"C{channel}",
+            "scale_v_per_div": 0.2,
+            "timebase_s_per_div": 1e-6,
+            "values": values,
+            "records": measurements,
+            "note": "High-impedance indicative result; datasheet uses 50 ohms.",
+        })
+        if max(values["rise"], values["fall"]) > 25e-9:
+            raise RuntimeError(
+                f"C{channel} high-Z square edge exceeds 25 ns diagnostic limit"
+            )
+    report["square_edges"] = edge_cases
 
 
 def main() -> int:
