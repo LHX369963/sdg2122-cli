@@ -161,6 +161,24 @@ def _build_parser() -> argparse.ArgumentParser:
     state.add_argument("--enable", action="store_true")
     state.add_argument("--disable", action="store_true")
 
+    harmonic = sub.add_parser(
+        "harmonic-apply",
+        help="atomically configure one sine plus 2nd..16th harmonics",
+    )
+    harmonic.add_argument("--channel", type=int, required=True, choices=(1, 2))
+    harmonic.add_argument("--frequency", required=True)
+    harmonic.add_argument("--fundamental-amplitude", required=True)
+    harmonic.add_argument("--offset", default="0V")
+    harmonic.add_argument("--phase", default="0")
+    harmonic.add_argument("--load", required=True, help="HZ or 50..100000 ohms")
+    harmonic.add_argument(
+        "--tone", action="append", default=[], metavar="ORDER:AMPLITUDE:PHASE",
+        help="repeat for each harmonic; amplitude is Vpp and phase is degrees",
+    )
+    hstate = harmonic.add_mutually_exclusive_group(required=True)
+    hstate.add_argument("--enable", action="store_true")
+    hstate.add_argument("--disable", action="store_true")
+
     mod = sub.add_parser("modulate", help="configure AM/FM/PM/PWM/ASK/FSK/PSK/DSBAM")
     mod.add_argument("type", choices=("am", "fm", "pm", "pwm", "ask", "fsk", "psk", "dsbam"))
     mod.add_argument("--channel", type=int, required=True, choices=(1, 2))
@@ -556,6 +574,158 @@ def _run_output(instrument: LinuxUsbtmc, args) -> dict:
             "output": parse_legacy_response(instrument.query_text(f"C{channel}:OUTP?")),
             "wave": parse_legacy_response(instrument.query_text(f"C{channel}:BSWV?")),
         },
+    }
+
+
+def _parse_harmonic_tones(values: Sequence[str]) -> list[dict]:
+    tones: list[dict] = []
+    orders: set[int] = set()
+    for text in values:
+        fields = text.split(":")
+        if len(fields) != 3:
+            raise ProtocolError(
+                "--tone must be ORDER:AMPLITUDE:PHASE, for example 8:0.6V:0"
+            )
+        try:
+            order = int(fields[0])
+        except ValueError as exc:
+            raise ProtocolError("harmonic order must be an integer") from exc
+        if not 2 <= order <= 16:
+            raise ProtocolError("harmonic order must be 2..16")
+        if order in orders:
+            raise ProtocolError(f"duplicate harmonic order {order}")
+        amplitude = _base_quantity(fields[1])
+        phase = _base_quantity(fields[2])
+        if not math.isfinite(amplitude) or amplitude <= 0:
+            raise ProtocolError("harmonic amplitude must be finite and positive")
+        if not math.isfinite(phase) or not 0 <= phase <= 360:
+            raise ProtocolError("harmonic phase must be 0..360 degrees")
+        orders.add(order)
+        tones.append({
+            "order": order,
+            "amplitude_vpp": amplitude,
+            "phase_deg": phase,
+        })
+    return sorted(tones, key=lambda item: item["order"])
+
+
+def _run_harmonic_apply(instrument: LinuxUsbtmc, args) -> dict:
+    """Apply a complete harmonic waveform in one USBTMC session."""
+    tones = _parse_harmonic_tones(args.tone)
+    output_args = argparse.Namespace(
+        waveform="sine", frequency=args.frequency,
+        amplitude=args.fundamental_amplitude, offset=args.offset,
+        phase=args.phase, duty=None, symmetry=None, width=None,
+        rise=None, fall=None, load=args.load, polarity=None,
+    )
+    _validate_output(output_args)
+    load = "HZ" if args.load.upper() in {"HIGHZ", "INF", "INFINITY"} else args.load
+    fundamental_vpp = _base_quantity(args.fundamental_amplitude)
+    offset_v = _base_quantity(args.offset)
+    rail = 10.0 if load.upper() == "HZ" else 5.0
+    worst_peak = abs(offset_v) + fundamental_vpp / 2
+    worst_peak += sum(tone["amplitude_vpp"] / 2 for tone in tones)
+    if worst_peak > rail + 1e-12:
+        raise ProtocolError(
+            f"sum of component peaks plus offset is {worst_peak:g} V, "
+            f"exceeding the {rail:g} V selected-load rail"
+        )
+
+    channel = args.channel
+    writes: list[str] = []
+
+    def write(command: str, *, harmonic: bool = False) -> None:
+        instrument.write(command)
+        writes.append(command)
+        if harmonic:
+            # The tested firmware needs breathing room between HARM writes,
+            # but does not tolerate a HARM? query after each one.
+            time.sleep(0.12)
+
+    # Mute first. Any partial failure therefore leaves the output off.
+    write(render_write(get_command("output.state"), "OFF", channel))
+    load_spec = get_command("output.load")
+    write(render_write(
+        load_spec, _canonical_value(load_spec, load), channel,
+    ))
+    base_fields = (
+        ("WVTP", "SINE"),
+        ("FRQ", _canonical_value(get_command("wave.frequency"), args.frequency)),
+        ("AMP", _canonical_value(
+            get_command("wave.amplitude"), args.fundamental_amplitude,
+        )),
+        ("OFST", _canonical_value(get_command("wave.offset"), args.offset)),
+        ("PHSE", _canonical_value(get_command("wave.phase"), args.phase)),
+    )
+    write(
+        f"C{channel}:BSWV "
+        + ",".join(value for pair in base_fields for value in pair)
+    )
+
+    def harmonic_write(name: str, value: str) -> None:
+        spec = get_command(name)
+        write(
+            render_write(spec, _canonical_value(spec, value), channel),
+            harmonic=True,
+        )
+
+    harmonic_write("harmonic.state", "OFF")
+    harmonic_write("harmonic.type", "ALL")
+    for order in range(2, 17):
+        harmonic_write(
+            "harmonic.config",
+            f"{order},HARMAMP,0,HARMPHASE,0",
+        )
+    for tone in tones:
+        harmonic_write(
+            "harmonic.config",
+            f"{tone['order']},HARMAMP,{tone['amplitude_vpp']:.15g},"
+            f"HARMPHASE,{tone['phase_deg']:.15g}",
+        )
+    harmonic_write("harmonic.state", "ON")
+    # HARMSTATE,ON is the slowest transition on 2.01.01.23R8. Querying even
+    # an unrelated snapshot immediately afterwards can time out the endpoint.
+    time.sleep(1.0)
+    if args.enable:
+        write(render_write(get_command("output.state"), "ON", channel))
+
+    output_response = instrument.query_text(f"C{channel}:OUTP?")
+    wave_response = instrument.query_text(f"C{channel}:BSWV?")
+    output = parse_legacy_response(output_response)
+    wave = parse_legacy_response(wave_response)
+    expected = {
+        "STATE": "ON" if args.enable else "OFF",
+        "LOAD": load,
+        "WVTP": "SINE",
+        "FRQ": args.frequency,
+        "AMP": args.fundamental_amplitude,
+        "OFST": args.offset,
+        "PHSE": args.phase,
+    }
+    actual = {
+        "STATE": output.get("STATE", ""),
+        "LOAD": output.get("LOAD", ""),
+        "WVTP": wave.get("WVTP", ""),
+        "FRQ": wave.get("FRQ", ""),
+        "AMP": wave.get("AMP", ""),
+        "OFST": wave.get("OFST", ""),
+        "PHSE": wave.get("PHSE", ""),
+    }
+    mismatches = {
+        key: {"requested": value, "actual": actual[key]}
+        for key, value in expected.items()
+        if not _equivalent(value, actual[key])
+    }
+    if mismatches:
+        raise ProtocolError(
+            f"harmonic-apply base/output readback mismatch: {mismatches}"
+        )
+    return {
+        "channel": channel,
+        "writes": writes,
+        "tones": tones,
+        "readback": {"output": output, "wave": wave},
+        "harmonic_readback": "skipped: tested firmware HARM? is unreliable",
     }
 
 
@@ -1236,6 +1406,8 @@ def run(args) -> int:
                     _run_batch(instrument, handle)
         elif args.command == "output":
             _json(_run_output(instrument, args))
+        elif args.command == "harmonic-apply":
+            _json(_run_harmonic_apply(instrument, args))
         elif args.command == "modulate":
             _json(_run_modulation(instrument, args))
         elif args.command == "sweep-config":

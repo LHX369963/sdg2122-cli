@@ -19,7 +19,7 @@ USB f4ec:ee38
 - 109 typed catalog entries spanning output, basic waves, modulation, sweep,
   burst, arbitrary waves, phase alignment, clock, counter, coupling, and
   protection
-- High-level `output`, `modulate`, `sweep-config`, `burst-config`,
+- High-level `output`, `harmonic-apply`, `modulate`, `sweep-config`, `burst-config`,
   `phase-align`, `counter`, and `arb` workflows
 - Write/readback verification instead of assuming a successful configuration
 - Local SDG2122X frequency, output-load, amplitude, and offset guardrails
@@ -98,6 +98,27 @@ sdg2122 output --channel 1 --disable
 
 The command emits JSON containing every requested change and final `OUTP?` /
 `BSWV?` readback. A mismatch is an error.
+
+### Harmonic waveform in one USB session
+
+`harmonic-apply` configures the fundamental and all 2nd–16th harmonic
+registers without reopening USBTMC between writes. This avoids the endpoint
+instability seen when firmware `2.01.01.23R8` is driven by many short-lived
+processes. `--tone` is repeatable and uses
+`ORDER:AMPLITUDE_VPP:PHASE_DEGREES`.
+
+```bash
+sdg2122 harmonic-apply --channel 1 \
+  --frequency 10kHz --fundamental-amplitude 1.19688Vpp \
+  --offset 0V --phase 0 --load 50 \
+  --tone 8:0.592631668V:0 --tone 16:0.297429098V:0 \
+  --disable
+```
+
+The transaction mutes the output first, clears unused harmonic orders, applies
+the requested tones, and verifies the stable `OUTP?` and `BSWV?` snapshots.
+It deliberately does not issue `HARM?`, which is unreliable on the tested
+firmware. Use downstream measurement when harmonic amplitude evidence matters.
 
 ### Typed command catalog
 

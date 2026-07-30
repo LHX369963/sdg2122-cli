@@ -294,6 +294,47 @@ def test_harmonic_composite_readback():
     assert actual == "2,HARMDBC,-6dBc,HARMPHASE,90"
 
 
+def test_harmonic_apply_uses_one_transaction_without_harmonic_queries(monkeypatch):
+    class HarmonicInstrument(FakeInstrument):
+        def write(self, command, **kwargs):
+            super().write(command, **kwargs)
+            if command.startswith("C1:BSWV "):
+                self.wave = command.replace("C1:BSWV ", "C1:BSWV ", 1)
+            return len(command)
+
+    monkeypatch.setattr(cli.time, "sleep", lambda _: None)
+    fake = HarmonicInstrument()
+    args = cli._build_parser().parse_args([
+        "harmonic-apply", "--channel", "1",
+        "--frequency", "10kHz",
+        "--fundamental-amplitude", "1.19688Vpp",
+        "--offset", "0V", "--phase", "0",
+        "--load", "50",
+        "--tone", "8:0.592631668V:12.5",
+        "--tone", "16:0.297429098V:270",
+        "--disable",
+    ])
+    result = cli._run_harmonic_apply(fake, args)
+    assert result["readback"]["output"]["STATE"] == "OFF"
+    assert result["readback"]["output"]["LOAD"] == "50"
+    assert result["readback"]["wave"]["FRQ"] == "10000"
+    assert result["tones"][0]["order"] == 8
+    assert sum(command.endswith("?") for command in fake.commands) == 2
+    assert not any("HARM?" in command for command in fake.commands)
+    assert any(
+        "HARMORDER,8,HARMAMP,0.592631668,HARMPHASE,12.5" in command
+        for command in fake.commands
+    )
+
+
+@pytest.mark.parametrize("tone", [
+    "1:0.1V:0", "17:0.1V:0", "2:0V:0", "2:0.1V:361", "bad",
+])
+def test_harmonic_apply_rejects_invalid_tones(tone):
+    with pytest.raises(ProtocolError):
+        cli._parse_harmonic_tones([tone])
+
+
 def test_phase_locked_alias_uses_firmware_spelling():
     assert cli._canonical_value(
         cli.get_command("phase.mode"), "PHASELOCKED",
