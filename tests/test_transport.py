@@ -67,6 +67,18 @@ def test_libusb_frames_and_response_validation():
         )
 
 
+@pytest.mark.parametrize(
+        ("query", "response", "matches"),
+    [
+        ("VOLTPRT?", b"ON\n", True),
+        ("VOLTPRT?", b"C1:OUTP ON\n", False),
+        ("VOLTPRT?", b"unexpected\n", False),
+    ],
+)
+def test_libusb_bare_system_response_validation(query, response, matches):
+    assert LibusbUsbtmc._response_matches(query, response) is matches
+
+
 def test_libusb_query_exchange_is_duplicated(monkeypatch):
     transport = LibusbUsbtmc(DEVICE, command_delay_ms=0)
     writes = []

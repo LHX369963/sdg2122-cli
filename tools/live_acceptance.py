@@ -20,6 +20,8 @@ SDS_ROOT = ROOT.parent / "sds824"
 SDS = SDS_ROOT / ".venv/bin/sds824"
 SDG_SERIAL = "SDG2XCAC2R0658"
 SDS_SERIAL = "SDS08A0XA08269"
+SCOPE_BY_SDG = {1: 2, 2: 3}
+SCOPE_CHANNELS = tuple(SCOPE_BY_SDG.values())
 GROUPS = ("identity", "levels", "waveforms", "modes", "phase", "arb", "performance")
 
 
@@ -61,7 +63,7 @@ def stdout(record: dict) -> str:
 
 def scope_snapshot() -> dict:
     settings: dict = {"channels": {}}
-    for channel in (1, 2):
+    for channel in SCOPE_CHANNELS:
         settings["channels"][str(channel)] = {
             name: stdout(sds("get", f"channel.n.{name}", "--n", str(channel), expect_json=False))
             for name in (
@@ -81,7 +83,7 @@ def scope_snapshot() -> dict:
 
 def restore_scope(snapshot: dict, report: dict) -> None:
     restored = report.setdefault("scope_restore", [])
-    for channel in (1, 2):
+    for channel in SCOPE_CHANNELS:
         values = snapshot["channels"][str(channel)]
         # Restore range-affecting values before visibility.
         for name in ("impedance", "coupling", "scale", "offset", "bwlimit"):
@@ -137,7 +139,7 @@ def prepare_scope(report: dict, *, scale: str = "0.5", timebase: str = "0.0002")
     report["scope_before_config"] = sds("config")
     report["steps"].append(sds("set", "timebase.scale", timebase))
     report["steps"].append(sds("set", "timebase.delay", "0"))
-    for channel in (1, 2):
+    for channel in SCOPE_CHANNELS:
         report["steps"].append(sds(
             "set", "channel.n.switch", "ON", "--n", str(channel),
         ))
@@ -177,7 +179,7 @@ def measurement_value(record: dict) -> float:
 
 
 def measure_channel(report: dict, channel: int, *, scale: float = 0.5) -> dict:
-    source = f"C{channel}"
+    source = f"C{SCOPE_BY_SDG[channel]}"
     values = {
         metric: sds("measure", metric, "--source", source, "--json")
         for metric in ("freq", "pkpk", "max", "min", "mean", "rms")
@@ -194,7 +196,9 @@ def measure_channel(report: dict, channel: int, *, scale: float = 0.5) -> dict:
             f"{source} occupies {divisions:.3g} divisions at {scale:g} V/div; "
             "rerange and reacquire"
         )
-    report["measurements"].setdefault(source, []).append(values)
+    report["measurements"].setdefault(
+        f"SDG_C{channel}_SDS_{source}", []
+    ).append(values)
     return values
 
 
@@ -354,13 +358,17 @@ def phase(report: dict) -> None:
         time.sleep(0.3)
         report["steps"].append(sds("action", "trigger.stop"))
         paths = [
-            ROOT / "validation" / f"phase-{requested}-c{channel}.csv"
+            ROOT / "validation" / (
+                f"phase-{requested}-sdg-c{channel}-"
+                f"sds-c{SCOPE_BY_SDG[channel]}.csv"
+            )
             for channel in (1, 2)
         ]
         try:
             for channel, path in enumerate(paths, 1):
                 report["steps"].append(sds(
-                    "waveform", str(path), "--source", f"C{channel}",
+                    "waveform", str(path),
+                    "--source", f"C{SCOPE_BY_SDG[channel]}",
                     "--points", "8192", "--interval", "100", "--width", "WORD",
                 ))
         finally:
@@ -400,7 +408,7 @@ def arb(report: dict) -> None:
 
 def _configure_scope_axes(report: dict, *, scale: float, timebase: float) -> None:
     report["steps"].append(sds("set", "timebase.scale", f"{timebase:.12g}"))
-    for channel in (1, 2):
+    for channel in SCOPE_CHANNELS:
         report["steps"].append(sds(
             "set", "channel.n.scale", f"{scale:.12g}", "--n", str(channel),
         ))
@@ -422,8 +430,9 @@ def _scope_125_at_least(value: float) -> float:
 
 
 def _performance_measurement(channel: int, scale: float) -> dict:
+    source = f"C{SCOPE_BY_SDG[channel]}"
     records = {
-        metric: sds("measure", metric, "--source", f"C{channel}", "--json")
+        metric: sds("measure", metric, "--source", source, "--json")
         for metric in ("freq", "pkpk", "rms")
     }
     values = {
@@ -433,10 +442,11 @@ def _performance_measurement(channel: int, scale: float) -> dict:
     divisions = values["pkpk"] / scale
     if not 2.0 <= divisions <= 6.0:
         raise RuntimeError(
-            f"C{channel} occupies {divisions:.3g} divisions at {scale:g} V/div"
+            f"SDG C{channel}/SDS {source} occupies {divisions:.3g} divisions "
+            f"at {scale:g} V/div"
         )
     return {
-        "channel": f"C{channel}",
+        "channel": f"SDG_C{channel}_SDS_{source}",
         "scale_v_per_div": scale,
         "peak_to_peak_divisions": divisions,
         "values": values,
@@ -448,7 +458,7 @@ def performance(report: dict) -> None:
     """High-impedance bench characterization, not a 50-ohm calibration."""
     prepare_scope(report, scale="0.5", timebase="0.00005")
     report["conditions"] = {
-        "wiring": "SDG C1/C2 directly to SDS C1/C2",
+        "wiring": "SDG C1/C2 directly to SDS C2/C3",
         "scope_input": "1 Mohm, 1x, DC, full bandwidth",
         "generator_load_setting": "HZ",
         "warmup_or_calibration_verified": False,
@@ -574,7 +584,8 @@ def performance(report: dict) -> None:
     for channel in (1, 2):
         measurements = {
             metric: sds(
-                "measure", metric, "--source", f"C{channel}", "--json",
+                "measure", metric,
+                "--source", f"C{SCOPE_BY_SDG[channel]}", "--json",
             )
             for metric in ("pkpk", "rise", "fall")
         }
@@ -586,7 +597,7 @@ def performance(report: dict) -> None:
         if not 2 <= divisions <= 6:
             raise RuntimeError(f"C{channel} square edge is improperly ranged")
         edge_cases.append({
-            "channel": f"C{channel}",
+            "channel": f"SDG_C{channel}_SDS_C{SCOPE_BY_SDG[channel]}",
             "scale_v_per_div": 0.2,
             "timebase_s_per_div": 1e-6,
             "values": values,

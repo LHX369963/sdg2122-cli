@@ -16,7 +16,7 @@ USB f4ec:ee38
 - Automatic SDG2122X discovery by USB identity or serial
 - `list`, `info`, `config`, `recover`, `commands`, `get`, `set`, `action`,
   `raw`, and `batch` workflows
-- 115 typed catalog entries spanning output, basic waves, modulation, sweep,
+- 109 typed catalog entries spanning output, basic waves, modulation, sweep,
   burst, arbitrary waves, phase alignment, clock, counter, coupling, and
   protection
 - High-level `output`, `modulate`, `sweep-config`, `burst-config`,
@@ -57,7 +57,7 @@ generator operation must not use `sudo`.
 
 ## Start safely
 
-The fixed bench wiring is SDG CH1 to SDS824 C1 and SDG CH2 to SDS824 C2. Both
+The current bench wiring is SDG CH1 to SDS824 C2 and SDG CH2 to SDS824 C3. Both
 scope inputs are high impedance (1 Mohm), so generator load compensation must
 normally be `HZ`, not `50`.
 
@@ -108,7 +108,7 @@ sdg2122 commands show wave.frequency
 
 sdg2122 get wave.frequency --channel 2 --json
 sdg2122 set wave.frequency 2MHz --channel 2
-sdg2122 get protection.status
+sdg2122 get protection.voltage
 ```
 
 Use typed catalog names before `raw`. `set` verifies the enclosing legacy
@@ -154,10 +154,12 @@ sdg2122 arb select Cardiac --channel 1
 ```
 
 Built-in arbitrary-wave selection is physically validated. User-wave USB
-upload is **not accepted** on the tested 2.01.01.23R8 firmware: even a documented
-8-sample command wedged the USB endpoint until a physical power cycle. The
-diagnostic upload path therefore requires both `--yes` and
-`--experimental-usb-upload`; do not use it in normal automation.
+upload is **not supported** on the tested 2.01.01.23R8 firmware: even a
+documented 8-sample command wedged the USB endpoint until a physical power
+cycle. The unusable upload command was removed from the public CLI.
+On tested firmware, CH2 omits built-ins M29–M31 and its write-side table is
+shifted thereafter; the CLI transparently corrects M32–M196 and rejects the
+three genuinely unavailable selections.
 
 ## Recovery and diagnostics
 
@@ -221,6 +223,12 @@ python tools/live_acceptance.py modes
 python tools/live_acceptance.py phase
 python tools/live_acceptance.py arb
 python tools/live_acceptance.py performance
+python tools/parameter_matrix.py wave
+python tools/parameter_matrix.py modulation
+python tools/parameter_matrix.py sweep-burst
+python tools/parameter_matrix.py system-arb
+python tools/parameter_matrix.py invalid
+python tools/parameter_matrix.py physical
 ```
 
 Run one connected group at a time and inspect its report before continuing.
@@ -231,7 +239,10 @@ The runner restores the scope settings it changed, then leaves both generator
 channels in a deterministic safe baseline: sine, 1 kHz, 2 Vpp, 0 V offset,
 0° phase, `HZ` load, output off, with modulation/sweep/burst disabled.
 Phase coupling is disabled and phase-locked mode is restored.
-Connected reports are written under `validation/`; see
+`parameter_matrix.py` performs the detailed command/parameter combinations.
+Every case that changes an analog output also captures an SDS C2/C3 physical
+observation, or records a specific reason why that parameter is not observable
+on these two cables. Connected reports are written under `validation/`; see
 [`docs/validation.md`](docs/validation.md) for evidence and limitations.
 
 The repository-tracked Codex Skill is `skills/sdg2122-cli`. Install its

@@ -44,7 +44,11 @@ def _group(section: str, prefix: str, header: str, params: dict[str, tuple], des
 
 _SPECS: list[CommandSpec] = [
     CommandSpec("ieee.idn", "3.1", "*IDN", None, False, True, False, description="instrument identity"),
-    CommandSpec("ieee.opc", "3.1", "*OPC", None, False, True, True, description="operation complete"),
+    CommandSpec(
+        "ieee.opc", "3.1", "*OPC", None, False,
+        queryable=True, writable=False, action=True,
+        description="set the operation-complete bit",
+    ),
     CommandSpec("ieee.reset", "3.1", "*RST", None, False, False, False, True, description="reset to defaults"),
     CommandSpec("output.summary", "3.3", "OUTP", None, True, True, False, description="output state/load/polarity"),
     CommandSpec("output.state", "3.3", "OUTP", None, True, True, True, choices=("ON", "OFF"), description="output enable", write_style="bare"),
@@ -82,12 +86,28 @@ _SPECS += _group("3.7", "modulation", "MDWV", {
 _SPECS += [
     CommandSpec(f"modulation.{kind.lower()}.{name}", "3.7", "MDWV", f"{kind},{param}", True,
                 choices=tuple(choices), description=desc)
-    for kind in ("AM", "FM", "PM", "PWM", "ASK", "FSK", "PSK", "DSBAM")
+    for kind in ("AM", "FM", "PM", "PWM", "DSBAM")
     for name, param, choices, desc in (
-        ("source", "SRC", ("INT", "EXT", "CH1", "CH2"), "modulation source"),
+        ("source", "SRC", ("INT", "EXT"), "modulation source on tested SDG2122X firmware"),
         ("shape", "MDSP", ("SINE", "SQUARE", "TRIANGLE", "UPRAMP", "DNRAMP", "NOISE", "ARB"), "internal modulation shape"),
         ("frequency", "FRQ", (), "internal modulation frequency"),
     )
+]
+_SPECS += [
+    CommandSpec(
+        f"modulation.{kind.lower()}.source", "3.7", "MDWV",
+        f"{kind},SRC", True, choices=("INT", "EXT"),
+        description=f"{kind} keying source",
+    )
+    for kind in ("ASK", "FSK", "PSK")
+]
+_SPECS += [
+    CommandSpec(
+        f"modulation.{kind.lower()}.frequency", "3.7", "MDWV",
+        f"{kind},KFRQ", True,
+        description=f"{kind} internal keying frequency",
+    )
+    for kind in ("ASK", "FSK", "PSK")
 ]
 _SPECS += [
     CommandSpec("modulation.am.depth", "3.7", "MDWV", "AM,DEPTH", True, choices=(), description="AM depth percent"),
@@ -102,14 +122,11 @@ _SPECS += _group("3.8", "sweep", "SWWV", {
     "time": ("TIME", (), "sweep time"),
     "start": ("START", (), "start frequency"),
     "stop": ("STOP", (), "stop frequency"),
-    "center": ("CENTER", (), "center frequency"),
-    "span": ("SPAN", (), "frequency span"),
-    "spacing": ("SWMD", ("LINE", "LOG", "STEP"), "sweep mode"),
+    "spacing": ("SWMD", ("LINE", "LOG"), "sweep mode on tested SDG2122X firmware"),
     "direction": ("DIR", ("UP", "DOWN"), "direction"),
     "trigger_source": ("TRSR", ("INT", "EXT", "MAN"), "trigger source"),
     "trigger_output": ("TRMD", ("ON", "OFF"), "trigger output"),
-    "edge": ("EDGE", ("RISE", "FALL"), "trigger edge"),
-    "steps": ("STEPNUM", (), "step count"),
+    "edge": ("EDGE", ("RISE",), "external sweep trigger edge on tested firmware"),
 }, "sweep")
 
 _SPECS += _group("3.9", "burst", "BTWV", {
@@ -121,9 +138,7 @@ _SPECS += _group("3.9", "burst", "BTWV", {
     "delay": ("DLAY", (), "trigger delay"),
     "polarity": ("PLRT", ("NEG", "POS"), "gate polarity"),
     "trigger_output": ("TRMD", ("RISE", "FALL", "OFF"), "trigger output"),
-    "edge": ("EDGE", ("RISE", "FALL"), "trigger edge"),
     "cycles": ("TIME", (), "cycle count or INF"),
-    "count": ("COUNT", (), "burst count"),
 }, "burst")
 
 # SDG2000X sine-wave harmonic generator (programming guide HARM command).
@@ -147,7 +162,7 @@ _SPECS += [
     CommandSpec("phase.align", "3.13", "EQPHASE", None, False, False, False, True, description="equalize both live output phases"),
     CommandSpec(
         "phase.mode", "3.45", "MODE", "STATE", False,
-        choices=("PHASELOCKED", "INDEPENDENT"),
+        choices=("PHASELOCKED", "PHASE-LOCKED", "INDEPENDENT"),
         description="dual-channel DDS phase mode", write_style="bare",
     ),
     CommandSpec("coupling.summary", "3.28", "COUP", None, False, True, False, description="coupling snapshot"),
@@ -174,8 +189,6 @@ _SPECS += [
     CommandSpec("arb.name", "3.11", "ARWV", "NAME", True, description="arbitrary waveform name/path"),
     CommandSpec("arb.catalog", "3.33", "STL", None, False, True, False, description="stored waveform list"),
     CommandSpec("protection.voltage", "3.29", "VOLTPRT", None, False, True, True, choices=("ON", "OFF"), description="over-voltage protection", write_style="bare"),
-    CommandSpec("protection.current", "3.30", "CURRPRT", None, False, True, True, choices=("ON", "OFF"), description="over-current protection", write_style="bare"),
-    CommandSpec("protection.status", "3.31", "VOLTSTAT", None, False, True, False, description="present overload status"),
 ]
 
 COMMANDS = {spec.name: spec for spec in _SPECS}

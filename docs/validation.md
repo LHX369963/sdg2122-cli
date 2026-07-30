@@ -5,7 +5,7 @@
 - Generator: `Siglent Technologies,SDG2122X,SDG2XCAC2R0658,2.01.01.23R8`
 - Generator USB: `f4ec:ee38`
 - Oscilloscope: `SDS824X HD`, serial `SDS08A0XA08269`
-- Wiring: SDG CH1 → SDS C1; SDG CH2 → SDS C2
+- Current wiring: SDG CH1 → SDS C2; SDG CH2 → SDS C3
 - Receiver inputs: 1 Mohm; generator load compensation must be `HZ`
 
 ## Evidence policy
@@ -24,9 +24,9 @@ the run failed.
 
 ## Current status
 
-Seven public-CLI acceptance groups completed on 2026-07-30. Each accepted report
-records successful generator cleanup and all 17 scope-state restoration
-operations:
+Seven earlier public-CLI acceptance groups completed on 2026-07-30 using the
+then-current SDS C1/C2 wiring. Each accepted report records successful
+generator cleanup and all 17 scope-state restoration operations:
 
 - [`identity.json`](../validation/identity.json): identity, two-channel state,
   1 Mohm receiver configuration, and safe baseline.
@@ -65,7 +65,7 @@ After the accepted groups, a separate documented minimum-size user-wave upload
 test wedged the USB endpoint. USB device reset and authorization cycling did not
 recover it; a physical generator power cycle is required. The outputs had
 already been left off at the accepted safe baseline. User-wave upload is not an
-accepted capability and is guarded by `--experimental-usb-upload`.
+accepted capability; its unusable public command has been removed.
 
 Further unattended-recovery work established the exact boundary. The control
 endpoint remained alive and returned USBTMC capabilities, but this firmware
@@ -84,6 +84,47 @@ machine-readable failed-ladder evidence is
 check after the recovery experiments measured only 15.6 mVpp on C1 and
 14.6 mVpp on C2, restored all 17 scope settings, and is retained as
 [`recovery-safety.json`](../validation/recovery-safety.json).
+
+## Detailed parameter matrix on current wiring
+
+The 2026-07-30 matrix campaign used the current SDG C1/C2 → SDS C2/C3 wiring.
+It did not treat generator readback as physical proof:
+
+- [`matrix-wave.json`](../validation/matrix-wave.json): 156 accepted cases and
+  136 SDS observations.
+- [`matrix-modulation.json`](../validation/matrix-modulation.json): 210
+  accepted cases and 204 SDS observations.
+- [`matrix-sweep-burst.json`](../validation/matrix-sweep-burst.json): 92
+  accepted cases and 72 SDS observations.
+- [`matrix-system-arb.json`](../validation/matrix-system-arb.json): 473
+  accepted cases, three expected C2 arbitrary-wave rejections, and 481 SDS
+  observations. All 196 catalogued built-ins were selected and observed on C1;
+  C2 exposes all except M29–M31 and needs a firmware-specific index correction
+  from M32 onward.
+- [`matrix-invalid.json`](../validation/matrix-invalid.json): all 42 invalid or
+  unavailable combinations were rejected.
+- [`matrix-physical.json`](../validation/matrix-physical.json): independently
+  confirmed SDG C1 → SDS C2 and SDG C2 → SDS C3.
+
+Across the current 109-entry catalog, 107 entries were exercised. `ieee.reset`
+was deliberately skipped as destructive, while `arb.name` was skipped because
+there is no known user wave and upload is unsafe. Cases that affect the counter
+input, external trigger/reference pins, or protection trip state retain an
+explicit “not observable on these two cables” record rather than an SDS claim.
+Very slow 1 µHz cases likewise record that the practical acquisition window is
+insufficient. The two 2 mV cases include output-off same-range baselines and are
+marked resolution-limited.
+
+The synchronized current-wiring phase run is
+[`phase-c2-c3.json`](../validation/phase-c2-c3.json). It measured -0.019°,
+29.986°, 89.998°, and 179.997° for requested 0°, 30°, 90°, and 180°, using the
+retained paired CSV waveform records.
+
+The matrix corrected `KFRQ` spelling for ASK/FSK/PSK, `PHASE-LOCKED` rendering,
+negative-unit parsing, pulse write ordering, harmonic readback, and C2
+arbitrary-wave indexing. It removed commands that this firmware ignored or
+could not read back reliably: sweep center/span/steps, burst edge/count,
+current-protection/status, keyed modulation shape, and user-wave upload.
 
 ## Acceptance groups
 

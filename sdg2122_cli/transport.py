@@ -492,6 +492,11 @@ class LibusbUsbtmc:
             return LibusbUsbtmc._is_identity(data)
         if query == "*OPC?":
             return text in {"1", "*OPC 1"}
+        # These legacy system queries return a bare scalar rather than echoing
+        # their command header.  Keep the acceptance narrow so an unrelated
+        # delayed response is still rejected by the stale-pipeline guard.
+        if query == "VOLTPRT?":
+            return text in {"ON", "OFF"}
         head = query.split(" ", 1)[0].rstrip("?")
         aliases = {
             "OUTPUT": "OUTP", "BASIC_WAVE": "BSWV",

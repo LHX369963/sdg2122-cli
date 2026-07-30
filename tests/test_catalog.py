@@ -21,12 +21,32 @@ def test_render_grouped_and_bare_commands():
     assert render_write(get_command("modulation.fm.deviation"), "2kHz", 1) == (
         "C1:MDWV FM,DEVI,2kHz"
     )
+    assert render_write(get_command("modulation.ask.frequency"), "100", 1) == (
+        "C1:MDWV ASK,KFRQ,100"
+    )
     assert render_action(get_command("phase.align"), None) == "EQPHASE"
+    assert render_action(get_command("ieee.opc"), None) == "*OPC"
     assert render_query(get_command("harmonic.summary"), 1) == "C1:HARM?"
     assert render_write(
         get_command("harmonic.config"),
-        "7,HARMAMP,0.02,HARMPHASE,45", 1,
+        "7,HARMAMP,0.02,HARMPHASE,45",1,
     ) == "C1:HARM HARMORDER,7,HARMAMP,0.02,HARMPHASE,45"
+
+
+def test_keyed_modulation_catalog_has_only_supported_fields():
+    for kind in ("ask", "fsk", "psk"):
+        assert f"modulation.{kind}.shape" not in COMMANDS
+        assert get_command(f"modulation.{kind}.source").choices == ("INT", "EXT")
+    assert get_command("ieee.opc").writable is False
+    for kind in ("am", "fm", "pm", "pwm", "dsbam"):
+        assert get_command(f"modulation.{kind}.source").choices == ("INT", "EXT")
+    assert get_command("sweep.spacing").choices == ("LINE", "LOG")
+    assert get_command("sweep.edge").choices == ("RISE",)
+    assert "sweep.center" not in COMMANDS
+    assert "sweep.span" not in COMMANDS
+    assert "burst.edge" not in COMMANDS
+    assert "burst.count" not in COMMANDS
+    assert "sweep.steps" not in COMMANDS
 
 
 def test_render_validation():

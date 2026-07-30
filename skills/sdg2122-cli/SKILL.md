@@ -49,7 +49,7 @@ response is a failed configuration, not a successful stimulus.
 
 ## Enforce output safety
 
-The fixed bench wiring is SDG CH1 → SDS824 C1 and SDG CH2 → SDS824 C2. Both
+The fixed bench wiring is SDG CH1 → SDS824 C2 and SDG CH2 → SDS824 C3. Both
 scope inputs are 1 Mohm. Use generator load `HZ`; selecting 50 ohms while
 driving a high-impedance input changes the actual voltage.
 
@@ -118,6 +118,12 @@ python tools/live_acceptance.py modes
 python tools/live_acceptance.py phase
 python tools/live_acceptance.py arb
 python tools/live_acceptance.py performance
+python tools/parameter_matrix.py wave
+python tools/parameter_matrix.py modulation
+python tools/parameter_matrix.py sweep-burst
+python tools/parameter_matrix.py system-arb
+python tools/parameter_matrix.py invalid
+python tools/parameter_matrix.py physical
 ```
 
 Inspect the JSON under `validation/` before proceeding. Do not claim frequency
@@ -137,9 +143,12 @@ Firmware 2.01.01.23R8 also returns stale bTags, a delayed query response, and
 occasionally a four-byte all-zero packet. Keep the default `--backend auto`,
 which selects the tested libusb workaround. The kernel backend is diagnostic.
 User arbitrary-wave upload is not accepted: the documented minimum upload
-wedged the endpoint and required a physical power cycle. Do not use
-`--experimental-usb-upload` for routine work; built-in arbitrary waves remain
-supported and physically validated.
+wedged the endpoint and required a physical power cycle. Its unusable public
+command has been removed; built-in arbitrary waves remain supported and
+physically validated.
+On tested firmware C2 omits built-ins M29–M31 and shifts its write-side index
+table thereafter. Trust the public CLI's correction for M32–M196 and its
+explicit rejection of M29–M31; do not compensate indices in caller code.
 
 On an empty response, timeout, write failure, response-parsing fault, readback
 mismatch, or state-restoration failure:

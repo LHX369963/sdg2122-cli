@@ -68,6 +68,8 @@ def test_safe_output_enable_and_readback():
     ["output", "--channel", "1", "--waveform", "square", "--frequency", "26MHz"],
     ["output", "--channel", "1", "--amplitude", "20Vpp", "--offset", "1V", "--load", "HZ"],
     ["output", "--channel", "1", "--amplitude", "11Vpp", "--load", "50"],
+    ["output", "--channel", "1", "--waveform", "square", "--frequency", "1kHz", "--duty", "0.001"],
+    ["output", "--channel", "1", "--waveform", "square", "--frequency", "25MHz", "--duty", "40"],
 ])
 def test_output_limits(args):
     with pytest.raises(ProtocolError):
@@ -144,30 +146,176 @@ def test_failed_live_mode_configuration_stays_muted(monkeypatch):
     ]
 
 
-def test_arb_sample_loader(tmp_path):
-    path = tmp_path / "samples.csv"
-    path.write_text("-1, -.5, 0, .5, 1, .5, 0, -.5\n")
-    assert cli._load_samples(path) == [-1, -.5, 0, .5, 1, .5, 0, -.5]
-    path.write_text("0 0 0 0 0 0 0 2\n")
-    with pytest.raises(ProtocolError):
-        cli._load_samples(path)
-
-
 def test_built_in_arb_name_resolution():
     response = "STL M0, StairUp, M24, Cardiac, M25, Quake"
     assert cli._built_in_arb_index(response, "cardiac") == "24"
     assert cli._built_in_arb_index(response, "missing") is None
 
 
-def test_user_arb_upload_requires_explicit_experimental_gate(tmp_path):
-    samples = tmp_path / "samples.csv"
-    samples.write_text("-1,-.5,0,.5,1,.5,0,-.5\n")
+def test_channel_two_arb_index_firmware_mapping():
+    assert cli._arb_wire_index("28", 2) == "28"
+    assert cli._arb_wire_index("32", 2) == "29"
+    assert cli._arb_wire_index("196", 2) == "193"
+    assert cli._arb_wire_index("32", 1) == "32"
+    with pytest.raises(ProtocolError, match="unavailable"):
+        cli._arb_wire_index("29", 2)
+    with pytest.raises(ProtocolError, match="1..196"):
+        cli._arb_wire_index("197", 1)
+
+
+def test_user_arb_upload_is_not_exposed():
+    with pytest.raises(SystemExit):
+        cli._build_parser().parse_args(["arb", "upload"])
+
+
+@pytest.mark.parametrize(
+    ("waveform", "option"),
+    (
+        ("sine", ("--duty", "50")),
+        ("square", ("--symmetry", "50")),
+        ("ramp", ("--width", "1us")),
+        ("pulse", ("--phase", "90")),
+        ("noise", ("--frequency", "1kHz")),
+        ("dc", ("--amplitude", "1Vpp")),
+    ),
+)
+def test_output_rejects_inapplicable_waveform_parameters(waveform, option):
     args = cli._build_parser().parse_args([
-        "arb", "upload", str(samples), "--name", "TEST", "--channel", "1",
-        "--yes",
+        "output", "--channel", "1", "--waveform", waveform, *option,
     ])
-    with pytest.raises(ProtocolError, match="not accepted"):
-        cli._run_arb(object(), args)
+    with pytest.raises(ProtocolError, match="does not support"):
+        cli._validate_output(args)
+
+
+def test_negative_quantity_option_normalization():
+    assert cli._normalize_negative_quantity_args([
+        "output", "--offset", "-9V", "--phase", "-90",
+    ]) == [
+        "output", "--offset=-9V", "--phase=-90",
+    ]
+    assert cli._normalize_negative_quantity_args([
+        "--serial", "S", "set", "wave.noise_mean", "-1V", "--channel", "1",
+    ])[4] == cli.NEGATIVE_POSITIONAL_SENTINEL + "1V"
+
+
+def test_pulse_timing_order_widens_before_slower_edges_and_narrows_after():
+    parser = cli._build_parser()
+    widen = parser.parse_args([
+        "output", "--channel", "1", "--waveform", "pulse",
+        "--width", "500us", "--rise", "10ns", "--fall", "10ns",
+    ])
+    assert cli._pulse_timing_order(widen, {"WIDTH": "16.3ns"})[0][0] == "wave.width"
+    narrow = parser.parse_args([
+        "output", "--channel", "1", "--waveform", "pulse",
+        "--width", "16.3ns", "--rise", "8.4ns", "--fall", "8.4ns",
+    ])
+    assert cli._pulse_timing_order(narrow, {"WIDTH": "500us"})[-1][0] == "wave.width"
+
+
+@pytest.mark.parametrize(
+    ("mode", "extra", "carrier"),
+    (
+        ("ask", ("--shape", "SINE"), "SINE"),
+        ("psk", ("--deviation", "90"), "SINE"),
+        ("am", ("--depth", "121"), "SINE"),
+        ("pm", ("--deviation", "361"), "SINE"),
+        ("pwm", (), "SINE"),
+        ("am", ("--shape", "NOISE", "--frequency", "1kHz"), "SINE"),
+        ("fsk", ("--hop-frequency", "1uHz"), "SINE"),
+    ),
+)
+def test_modulation_rejects_illegal_contexts(mode, extra, carrier):
+    args = cli._build_parser().parse_args([
+        "modulate", mode, "--channel", "1", "--enable", *extra,
+    ])
+    with pytest.raises(ProtocolError):
+        cli._validate_modulation(args, {"WVTP": carrier})
+
+
+def test_modulation_channel_source_is_not_exposed():
+    with pytest.raises(SystemExit):
+        cli._build_parser().parse_args([
+            "modulate", "am", "--channel", "1",
+            "--source", "CH2", "--enable",
+        ])
+
+
+def test_fm_modulation_frequency_cannot_exceed_carrier():
+    args = cli._build_parser().parse_args([
+        "modulate", "fm", "--channel", "1",
+        "--frequency", "2kHz", "--enable",
+    ])
+    with pytest.raises(ProtocolError, match="carrier frequency"):
+        cli._validate_modulation(
+            args, {"WVTP": "SINE", "FRQ": "1kHz"},
+        )
+
+
+@pytest.mark.parametrize(
+    "extra",
+    (
+        ("--time", "0.999ms"),
+        ("--start", "2kHz", "--stop", "1kHz"),
+    ),
+)
+def test_sweep_context_limits(extra):
+    args = cli._build_parser().parse_args([
+        "sweep-config", "--channel", "1", "--enable", *extra,
+    ])
+    with pytest.raises(ProtocolError):
+        cli._validate_sweep(
+            args, {"WVTP": "SINE", "FRQ": "1kHz"},
+        )
+
+
+@pytest.mark.parametrize(
+    "extra",
+    (
+        ("--mode", "NCYC", "--delay", "543ns"),
+        ("--mode", "NCYC", "--cycles", "1000001"),
+        ("--mode", "GATE", "--cycles", "2"),
+    ),
+)
+def test_burst_context_limits(extra):
+    args = cli._build_parser().parse_args([
+        "burst-config", "--channel", "1", "--enable", *extra,
+    ])
+    with pytest.raises(ProtocolError):
+        cli._validate_burst(args)
+
+
+def test_harmonic_composite_readback():
+    actual, matches = cli._harmonic_config_readback(
+        "2,HARMDBC,-6,HARMPHASE,90",
+        "C1:HARM HARMSTATE,ON,HARMTYPE,ALL,HARMORDER,2,"
+        "HARMAMP,1V,HARMDBC,-6dBc,HARMPHASE,90",
+    )
+    assert matches
+    assert actual == "2,HARMDBC,-6dBc,HARMPHASE,90"
+
+
+def test_phase_locked_alias_uses_firmware_spelling():
+    assert cli._canonical_value(
+        cli.get_command("phase.mode"), "PHASELOCKED",
+    ) == "PHASE-LOCKED"
+
+
+def test_counter_trigger_firmware_limit(monkeypatch):
+    args = cli._build_parser().parse_args([
+        "counter", "--trigger", "1.5001V",
+    ])
+    fake = object()
+    monkeypatch.setattr(cli, "_session", lambda *a, **k: None)
+    # The guard is exercised through run's counter branch with a minimal
+    # context manager instrument.
+    class Session:
+        def __enter__(self):
+            return fake
+        def __exit__(self, *exc):
+            return False
+    monkeypatch.setattr(cli, "_session", lambda args: Session())
+    with pytest.raises(ProtocolError, match="counter trigger"):
+        cli.run(args)
 
 
 def test_recovery_ladder_stops_after_interface_repair(monkeypatch):

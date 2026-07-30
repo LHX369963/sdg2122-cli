@@ -38,6 +38,11 @@ SI_PREFIXES = {
     "m": 1e-3, "u": 1e-6, "U": 1e-6,
     "n": 1e-9, "N": 1e-9, "p": 1e-12, "P": 1e-12,
 }
+NEGATIVE_QUANTITY_OPTIONS = {
+    "--offset", "--phase", "--start-phase", "--trigger",
+    "--deviation", "--depth",
+}
+NEGATIVE_POSITIONAL_SENTINEL = "__SDG2122_NEGATIVE__"
 
 
 def _add_connection(parser: argparse.ArgumentParser) -> None:
@@ -159,7 +164,7 @@ def _build_parser() -> argparse.ArgumentParser:
     mod = sub.add_parser("modulate", help="configure AM/FM/PM/PWM/ASK/FSK/PSK/DSBAM")
     mod.add_argument("type", choices=("am", "fm", "pm", "pwm", "ask", "fsk", "psk", "dsbam"))
     mod.add_argument("--channel", type=int, required=True, choices=(1, 2))
-    mod.add_argument("--source", choices=("INT", "EXT", "CH1", "CH2"), default="INT")
+    mod.add_argument("--source", choices=("INT", "EXT"), default="INT")
     mod.add_argument("--shape", choices=("SINE", "SQUARE", "TRIANGLE", "UPRAMP", "DNRAMP", "NOISE", "ARB"))
     mod.add_argument("--frequency")
     mod.add_argument("--depth")
@@ -174,10 +179,9 @@ def _build_parser() -> argparse.ArgumentParser:
     sweep.add_argument("--start")
     sweep.add_argument("--stop")
     sweep.add_argument("--time")
-    sweep.add_argument("--spacing", choices=("LINE", "LOG", "STEP"))
+    sweep.add_argument("--spacing", choices=("LINE", "LOG"))
     sweep.add_argument("--direction", choices=("UP", "DOWN"))
     sweep.add_argument("--trigger-source", choices=("INT", "EXT", "MAN"))
-    sweep.add_argument("--steps")
     swstate = sweep.add_mutually_exclusive_group(required=True)
     swstate.add_argument("--enable", action="store_true")
     swstate.add_argument("--disable", action="store_true")
@@ -215,20 +219,6 @@ def _build_parser() -> argparse.ArgumentParser:
     aselect = asub.add_parser("select")
     aselect.add_argument("name")
     aselect.add_argument("--channel", type=int, required=True, choices=(1, 2))
-    aupload = asub.add_parser("upload")
-    aupload.add_argument("file", type=Path, help="text/CSV normalized samples in [-1,1]")
-    aupload.add_argument("--name", required=True)
-    aupload.add_argument("--channel", type=int, required=True, choices=(1, 2))
-    aupload.add_argument("--frequency")
-    aupload.add_argument("--amplitude")
-    aupload.add_argument("--offset")
-    aupload.add_argument("--phase", default="0")
-    aupload.add_argument("--select", action="store_true")
-    aupload.add_argument("--yes", action="store_true", help="confirm nonvolatile waveform upload")
-    aupload.add_argument(
-        "--experimental-usb-upload", action="store_true",
-        help="acknowledge that firmware 2.01.01.23R8 can wedge its USB endpoint",
-    )
     return parser
 
 
@@ -285,7 +275,10 @@ def _base_quantity(text: str) -> float:
     q = parse_quantity(text)
     unit = q.unit
     unit_upper = unit.upper()
-    aliases = ("VRMS", "VPP", "V", "HZ", "S", "%", "OHM", "DBM", "PPM")
+    aliases = (
+        "VRMS", "VPP", "V", "HZ", "S", "%", "OHM",
+        "DBM", "DBC", "PPM",
+    )
     suffix = next((item for item in aliases if unit_upper.endswith(item)), "")
     prefix = unit[:-len(suffix)] if suffix else unit
     if prefix not in SI_PREFIXES:
@@ -301,6 +294,8 @@ def _canonical_value(spec, value: str) -> str:
     numeric quantities are sent without a suffix so the programming guide's
     documented default unit applies.
     """
+    if spec.name == "phase.mode" and value.strip().upper() == "PHASELOCKED":
+        return "PHASE-LOCKED"
     if spec.choices:
         return value
     try:
@@ -338,11 +333,19 @@ def _extract_spec_value(spec, response: str) -> str:
 def _set_verified(instrument: LinuxUsbtmc, name: str, value: str, channel: int | None) -> dict:
     spec = get_command(name)
     canonical = _canonical_value(spec, value)
-    rendered = render_write(spec, canonical, channel)
+    wire_value = (
+        _arb_wire_index(canonical, channel)
+        if spec.name == "arb.index" else canonical
+    )
+    rendered = render_write(spec, wire_value, channel)
     instrument.write(rendered)
     response = instrument.query_text(render_query(spec, channel))
-    actual = _extract_spec_value(spec, response)
-    if not _equivalent(value, actual):
+    if spec.name == "harmonic.config":
+        actual, equivalent = _harmonic_config_readback(value, response)
+    else:
+        actual = _extract_spec_value(spec, response)
+        equivalent = _equivalent(value, actual)
+    if not equivalent:
         raise ProtocolError(
             f"{name} readback mismatch: requested {value!r}, got {actual!r}; response={response!r}"
         )
@@ -350,6 +353,58 @@ def _set_verified(instrument: LinuxUsbtmc, name: str, value: str, channel: int |
         "command": rendered, "requested": value, "canonical": canonical,
         "actual": actual, "response": response,
     }
+
+
+def _arb_wire_index(value: str, channel: int | None) -> str:
+    """Map catalog indices around the channel-2 firmware table defect."""
+    try:
+        index = int(value)
+    except ValueError as exc:
+        raise ProtocolError("arb.index must be an integer") from exc
+    if not 1 <= index <= 196:
+        raise ProtocolError("arb.index must be 1..196")
+    if channel == 2:
+        if 29 <= index <= 31:
+            raise ProtocolError(
+                f"built-in arbitrary waveform M{index} is unavailable on "
+                "channel 2 of the tested firmware"
+            )
+        if index >= 32:
+            # C2's write-side table omits M29..M31, but ARWV? reports the
+            # global STL catalog index. Subtract three only on the wire.
+            return str(index - 3)
+    return str(index)
+
+
+def _harmonic_config_readback(requested: str, response: str) -> tuple[str, bool]:
+    fields = [item.strip() for item in requested.split(",")]
+    if len(fields) not in {3, 5}:
+        raise ProtocolError(
+            "harmonic.config expects ORDER,HARMAMP|HARMDBC,VALUE"
+            "[,HARMPHASE,DEGREES]"
+        )
+    unit = fields[1].upper()
+    if unit not in {"HARMAMP", "HARMDBC"}:
+        raise ProtocolError("harmonic.config unit must be HARMAMP or HARMDBC")
+    if len(fields) == 5 and fields[3].upper() != "HARMPHASE":
+        raise ProtocolError("harmonic.config fourth field must be HARMPHASE")
+    parsed = parse_legacy_response(response)
+    required = ("HARMORDER", unit)
+    if any(name not in parsed for name in required):
+        return response, False
+    equivalent = (
+        _equivalent(fields[0], parsed["HARMORDER"])
+        and _equivalent(fields[2], parsed[unit])
+    )
+    rendered = f"{parsed['HARMORDER']},{unit},{parsed[unit]}"
+    if len(fields) == 5:
+        if "HARMPHASE" not in parsed:
+            return response, False
+        equivalent = equivalent and _equivalent(
+            fields[4], parsed["HARMPHASE"],
+        )
+        rendered += f",HARMPHASE,{parsed['HARMPHASE']}"
+    return rendered, equivalent
 
 
 def _validate_output(args) -> None:
@@ -371,6 +426,32 @@ def _validate_output_against_state(
             raise ProtocolError(
                 f"{wave} frequency must be 1 uHz..{limit:g} Hz"
             )
+    supplied = {
+        "frequency": args.frequency, "amplitude": args.amplitude,
+        "offset": args.offset, "phase": args.phase, "duty": args.duty,
+        "symmetry": args.symmetry, "width": args.width,
+        "rise": args.rise, "fall": args.fall,
+    }
+    allowed = {
+        "SINE": {"frequency", "amplitude", "offset", "phase"},
+        "SQUARE": {"frequency", "amplitude", "offset", "phase", "duty"},
+        "RAMP": {"frequency", "amplitude", "offset", "phase", "symmetry"},
+        "PULSE": {
+            "frequency", "amplitude", "offset", "duty",
+            "width", "rise", "fall",
+        },
+        "ARB": {"frequency", "amplitude", "offset", "phase"},
+        "NOISE": set(),
+        "DC": {"offset"},
+    }
+    invalid = sorted(
+        name for name, value in supplied.items()
+        if value is not None and wave in allowed and name not in allowed[wave]
+    )
+    if invalid:
+        raise ProtocolError(
+            f"{wave} does not support: {', '.join(invalid)}"
+        )
 
     load = (args.load or output_state.get("LOAD", "")).upper()
     if load in {"HIGHZ", "INF", "INFINITY"}:
@@ -410,6 +491,26 @@ def _validate_output_against_state(
         upper = 360.0 if label == "phase" else 100.0
         if not 0 <= number <= upper:
             raise ProtocolError(f"{label} must be 0..{upper:g}")
+    if args.duty is not None and frequency and wave in {"SQUARE", "PULSE"}:
+        hz = _base_quantity(frequency)
+        minimum_duty = min(50.0, 16.3e-9 * hz * 100)
+        duty = _base_quantity(args.duty)
+        if not minimum_duty <= duty <= 100 - minimum_duty:
+            raise ProtocolError(
+                f"{wave} duty at {hz:g} Hz must be "
+                f"{minimum_duty:.9g}..{100 - minimum_duty:.9g} percent"
+            )
+    for label, value in (
+        ("width", args.width), ("rise", args.rise), ("fall", args.fall),
+    ):
+        if value is None:
+            continue
+        seconds = _base_quantity(value)
+        minimum = 16.3e-9 if label == "width" else 8.4e-9
+        if not minimum <= seconds <= 22.4:
+            raise ProtocolError(
+                f"{label} must be {minimum:g}..22.4 seconds"
+            )
 
 
 def _run_output(instrument: LinuxUsbtmc, args) -> dict:
@@ -428,15 +529,19 @@ def _run_output(instrument: LinuxUsbtmc, args) -> dict:
         ("wave.phase", args.phase),
         ("wave.duty", args.duty),
         ("wave.symmetry", args.symmetry),
-        ("wave.width", args.width),
-        ("wave.rise", args.rise),
-        ("wave.fall", args.fall),
         ("output.load", "HZ" if args.load and args.load.upper() in {"HIGHZ", "INF", "INFINITY"} else args.load),
         ("output.polarity", args.polarity),
     )
     for name, value in pairs:
         if value is not None:
             changes.append(_set_verified(instrument, name, value, channel))
+    if any(value is not None for value in (args.width, args.rise, args.fall)):
+        effective_wave = parse_legacy_response(
+            instrument.query_text(f"C{channel}:BSWV?")
+        )
+        for name, value in _pulse_timing_order(args, effective_wave):
+            if value is not None:
+                changes.append(_set_verified(instrument, name, value, channel))
     if args.disable:
         changes.append(_set_verified(instrument, "output.state", "OFF", channel))
     elif args.enable:
@@ -452,6 +557,19 @@ def _run_output(instrument: LinuxUsbtmc, args) -> dict:
             "wave": parse_legacy_response(instrument.query_text(f"C{channel}:BSWV?")),
         },
     }
+
+
+def _pulse_timing_order(args, wave_state: dict[str, str]) -> tuple[tuple[str, str | None], ...]:
+    """Order coupled pulse fields without normalization against stale state."""
+    width_first = False
+    if args.width is not None and wave_state.get("WIDTH"):
+        width_first = (
+            _base_quantity(args.width)
+            > _base_quantity(wave_state["WIDTH"])
+        )
+    edges = (("wave.rise", args.rise), ("wave.fall", args.fall))
+    width = (("wave.width", args.width),)
+    return width + edges if width_first else edges + width
 
 
 def _set_many(instrument, channel: int | None, pairs: Sequence[tuple[str, str | None]]) -> list[dict]:
@@ -490,6 +608,11 @@ def _configure_mode_muted(
 
 def _run_modulation(instrument, args) -> dict:
     channel, mode = args.channel, args.type.upper()
+    if not args.disable:
+        _validate_modulation(
+            args,
+            parse_legacy_response(instrument.query_text(f"C{channel}:BSWV?")),
+        )
     if args.disable:
         changes = [_set_verified(instrument, "modulation.state", "OFF", channel)]
     else:
@@ -519,12 +642,95 @@ def _run_modulation(instrument, args) -> dict:
             "readback": parse_legacy_response(instrument.query_text(f"C{channel}:MDWV?"))}
 
 
+def _validate_modulation(args, wave_state: dict[str, str]) -> None:
+    mode = args.type.upper()
+    carrier = wave_state.get("WVTP", "").upper()
+    allowed_carriers = {
+        "AM": {"SINE", "SQUARE", "RAMP", "ARB"},
+        "FM": {"SINE", "SQUARE", "RAMP", "ARB"},
+        "PM": {"SINE", "SQUARE", "RAMP", "ARB"},
+        "DSBAM": {"SINE", "SQUARE", "RAMP", "ARB"},
+        "ASK": {"SINE", "SQUARE", "RAMP", "ARB"},
+        "FSK": {"SINE", "SQUARE", "RAMP", "ARB"},
+        "PSK": {"SINE", "SQUARE", "RAMP", "ARB"},
+        "PWM": {"PULSE"},
+    }
+    if carrier not in allowed_carriers[mode]:
+        raise ProtocolError(
+            f"{mode} does not support the current {carrier or 'unknown'} carrier"
+        )
+    keyed = mode in {"ASK", "FSK", "PSK"}
+    if args.source not in {"INT", "EXT"}:
+        raise ProtocolError(
+            f"{mode} source must be INT or EXT on the tested SDG2122X firmware"
+        )
+    if keyed and args.shape is not None:
+        raise ProtocolError(f"{mode} uses fixed square keying and has no --shape")
+    if args.source != "INT" and (args.shape is not None or args.frequency is not None):
+        raise ProtocolError(
+            "--shape and --frequency require --source INT"
+        )
+    if args.shape == "NOISE" and args.frequency is not None:
+        raise ProtocolError("NOISE modulation shape has no frequency parameter")
+    if args.frequency is not None:
+        frequency = _base_quantity(args.frequency)
+        if not 1e-3 <= frequency <= 1e6:
+            raise ProtocolError("modulation frequency must be 1 mHz..1 MHz")
+        if mode == "FM" and wave_state.get("FRQ"):
+            carrier_frequency = _base_quantity(wave_state["FRQ"])
+            if frequency > carrier_frequency:
+                raise ProtocolError(
+                    "FM modulation frequency cannot exceed the carrier frequency"
+                )
+    special = {
+        "AM": ("depth",),
+        "FM": ("deviation",),
+        "PM": ("deviation",),
+        "PWM": ("deviation",),
+        "FSK": ("hop_frequency",),
+    }.get(mode, ())
+    supplied = {
+        "depth": args.depth,
+        "deviation": args.deviation,
+        "hop_frequency": args.hop_frequency,
+    }
+    invalid = sorted(
+        name for name, value in supplied.items()
+        if value is not None and name not in special
+    )
+    if invalid:
+        raise ProtocolError(
+            f"{mode} does not support: {', '.join(name.replace('_', '-') for name in invalid)}"
+        )
+    if args.depth is not None and not 0 <= _base_quantity(args.depth) <= 120:
+        raise ProtocolError("AM depth must be 0..120 percent")
+    if mode == "PM" and args.deviation is not None:
+        if not 0 <= _base_quantity(args.deviation) <= 360:
+            raise ProtocolError("PM deviation must be 0..360 degrees")
+    if mode in {"FM", "PWM"} and args.deviation is not None:
+        if _base_quantity(args.deviation) < 0:
+            raise ProtocolError(f"{mode} deviation cannot be negative")
+    if args.hop_frequency is not None:
+        hop = _base_quantity(args.hop_frequency)
+        limit = FREQUENCY_LIMITS.get(carrier)
+        if hop < 1e-3 or (limit is not None and hop > limit):
+            raise ProtocolError(
+                f"FSK hop frequency must be 1 mHz..{limit:g} Hz"
+            )
+
+
 def _run_sweep(instrument, args) -> dict:
+    if not args.disable:
+        _validate_sweep(
+            args,
+            parse_legacy_response(instrument.query_text(
+                f"C{args.channel}:BSWV?"
+            )),
+        )
     pairs = [
         ("sweep.start", args.start), ("sweep.stop", args.stop),
         ("sweep.time", args.time), ("sweep.spacing", args.spacing),
         ("sweep.direction", args.direction), ("sweep.trigger_source", args.trigger_source),
-        ("sweep.steps", args.steps),
     ]
     if args.disable:
         changes = [_set_verified(
@@ -544,10 +750,16 @@ def _run_sweep(instrument, args) -> dict:
 
 
 def _run_burst(instrument, args) -> dict:
+    if not args.disable:
+        _validate_burst(args)
     pairs = [
-        ("burst.mode", args.mode), ("burst.cycles", args.cycles),
+        # Period/delay fields are contextual. Establish mode and trigger
+        # source before writing their dependent values.
+        ("burst.mode", args.mode),
+        ("burst.trigger_source", args.trigger_source),
+        ("burst.cycles", args.cycles),
         ("burst.period", args.period), ("burst.start_phase", args.start_phase),
-        ("burst.delay", args.delay), ("burst.trigger_source", args.trigger_source),
+        ("burst.delay", args.delay),
     ]
     if args.disable:
         changes = [_set_verified(
@@ -566,23 +778,61 @@ def _run_burst(instrument, args) -> dict:
     return {"changes": changes, "readback": parse_legacy_response(instrument.query_text(f"C{args.channel}:BTWV?"))}
 
 
-def _load_samples(path: Path) -> list[float]:
-    values: list[float] = []
-    for line_no, line in enumerate(path.read_text().splitlines(), 1):
-        line = line.split("#", 1)[0].strip()
-        if not line:
+def _validate_sweep(args, wave_state: dict[str, str]) -> None:
+    carrier = wave_state.get("WVTP", "").upper()
+    if carrier not in {"SINE", "SQUARE", "RAMP", "ARB"}:
+        raise ProtocolError(
+            f"sweep does not support the current {carrier or 'unknown'} carrier"
+        )
+    limit = FREQUENCY_LIMITS.get(carrier)
+    endpoints = []
+    for label, value in (("start", args.start), ("stop", args.stop)):
+        if value is None:
+            endpoints.append(None)
             continue
-        for item in re.split(r"[,;\s]+", line):
-            try:
-                value = float(item)
-            except ValueError as exc:
-                raise ProtocolError(f"{path}:{line_no}: invalid sample {item!r}") from exc
-            if not math.isfinite(value) or not -1 <= value <= 1:
-                raise ProtocolError(f"{path}:{line_no}: sample {value!r} is outside [-1,1]")
-            values.append(value)
-    if not 8 <= len(values) <= 8_000_000:
-        raise ProtocolError("SDG2122X arbitrary waveforms require 8..8,000,000 samples")
-    return values
+        frequency = _base_quantity(value)
+        if frequency < 1e-6 or (limit is not None and frequency > limit):
+            raise ProtocolError(
+                f"sweep {label} must be 1 uHz..{limit:g} Hz"
+            )
+        endpoints.append(frequency)
+    if all(value is not None for value in endpoints):
+        if endpoints[0] >= endpoints[1]:
+            raise ProtocolError("sweep start must be below stop")
+    if args.time is not None:
+        seconds = _base_quantity(args.time)
+        if not 1e-3 <= seconds <= 500:
+            raise ProtocolError("sweep time must be 1 ms..500 seconds")
+
+
+def _validate_burst(args) -> None:
+    if args.mode == "GATE" and any(
+        value is not None for value in (args.cycles, args.period, args.delay)
+    ):
+        raise ProtocolError(
+            "GATE mode does not accept --cycles, --period, or --delay"
+        )
+    if args.cycles is not None and args.cycles.upper() != "INF":
+        try:
+            cycles = int(args.cycles)
+        except ValueError as exc:
+            raise ProtocolError("burst cycles must be integer 1..1000000 or INF") from exc
+        if not 1 <= cycles <= 1_000_000:
+            raise ProtocolError("burst cycles must be integer 1..1000000 or INF")
+    if args.period is not None:
+        period = _base_quantity(args.period)
+        if not 1e-6 <= period <= 1000:
+            raise ProtocolError("burst period must be 1 us..1000 seconds")
+    if args.start_phase is not None:
+        phase = _base_quantity(args.start_phase)
+        if not -360 <= phase <= 360:
+            raise ProtocolError("burst start phase must be -360..360 degrees")
+    if args.delay is not None:
+        delay = _base_quantity(args.delay)
+        if not 544e-9 <= delay <= 1:
+            raise ProtocolError(
+                "burst delay must be 544 ns..1 second on tested firmware"
+            )
 
 
 def _built_in_arb_index(response: str, requested: str) -> str | None:
@@ -610,31 +860,7 @@ def _run_arb(instrument, args):
             result["built_in"] = True
             return result
         return _set_verified(instrument, "arb.name", args.name, args.channel)
-    if not args.yes:
-        raise ProtocolError("arb upload writes instrument storage; rerun with --yes")
-    if not args.experimental_usb_upload:
-        raise ProtocolError(
-            "user-wave upload is not accepted on firmware 2.01.01.23R8 because "
-            "the tested command wedged its USB endpoint; rerun only for "
-            "diagnosis with --experimental-usb-upload"
-        )
-    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,32}", args.name):
-        raise ProtocolError("waveform name must contain 1..32 safe ASCII filename characters")
-    samples = _load_samples(args.file)
-    unsigned = [max(0, min(65535, round((value + 1.0) * 32767.5))) for value in samples]
-    payload = "".join(f"{value:04x}" for value in unsigned)
-    fields = [f'WVNM,"{args.name}"']
-    for key, value in (("FREQ", args.frequency), ("AMPL", args.amplitude),
-                       ("OFST", args.offset), ("PHASE", args.phase)):
-        if value is not None:
-            fields.append(f"{key},{_base_quantity(value):.15g}")
-    fields.append(f"WAVEDATA,b'0x{payload}'")
-    command = f"C{args.channel}:WVDT " + ",".join(fields)
-    instrument.write(command)
-    result = {"samples": len(samples), "name": args.name, "channel": args.channel}
-    if args.select:
-        result["selection"] = _set_verified(instrument, "arb.name", args.name, args.channel)
-    return result
+    raise ProtocolError(f"unsupported arbitrary-wave operation {args.arb_command!r}")
 
 
 def _run_batch(instrument, lines) -> None:
@@ -1025,6 +1251,12 @@ def run(args) -> int:
             instrument.write("EQPHASE")
             _json({"command": "EQPHASE"})
         elif args.command == "counter":
+            if args.trigger is not None:
+                trigger = _base_quantity(args.trigger)
+                if not -2.5 <= trigger <= 1.5:
+                    raise ProtocolError(
+                        "counter trigger must be -2.5..1.5 V on tested firmware"
+                    )
             changes = _set_many(instrument, None, [
                 ("counter.reference", args.reference), ("counter.trigger", args.trigger),
                 ("counter.coupling", args.coupling), ("counter.hfr", args.hfr),
@@ -1039,10 +1271,61 @@ def run(args) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     try:
-        return run(parser.parse_args(argv))
+        incoming = list(sys.argv[1:] if argv is None else argv)
+        normalized = _normalize_negative_quantity_args(incoming)
+        parsed = parser.parse_args(normalized)
+        if (
+            getattr(parsed, "command", None) == "set"
+            and parsed.value.startswith(NEGATIVE_POSITIONAL_SENTINEL)
+        ):
+            parsed.value = "-" + parsed.value.removeprefix(
+                NEGATIVE_POSITIONAL_SENTINEL
+            )
+        return run(parsed)
     except (Sdg2122Error, OSError) as exc:
         print(f"sdg2122: error: {exc}", file=sys.stderr)
         return 2
+
+
+def _normalize_negative_quantity_args(argv: list[str]) -> list[str]:
+    """Let suffixed negative quantities follow argparse options.
+
+    Argparse accepts ``-9`` as a numeric-looking value but mistakes ``-9V`` for
+    another option. Joining only known quantity options as ``--offset=-9V``
+    preserves ordinary option parsing and makes documented unit syntax work.
+    """
+    normalized: list[str] = []
+    try:
+        set_index = argv.index("set")
+    except ValueError:
+        set_index = -1
+    set_value_index = set_index + 2 if set_index >= 0 else -1
+    index = 0
+    while index < len(argv):
+        item = argv[index]
+        if (
+            index == set_value_index
+            and re.fullmatch(
+                r"-\d+(?:\.\d*)?(?:[eE][+-]?\d+)?[A-Za-z%]*", item,
+            )
+        ):
+            normalized.append(NEGATIVE_POSITIONAL_SENTINEL + item[1:])
+            index += 1
+            continue
+        if (
+            item in NEGATIVE_QUANTITY_OPTIONS
+            and index + 1 < len(argv)
+            and re.fullmatch(
+                r"-\d+(?:\.\d*)?(?:[eE][+-]?\d+)?[A-Za-z%]*",
+                argv[index + 1],
+            )
+        ):
+            normalized.append(f"{item}={argv[index + 1]}")
+            index += 2
+            continue
+        normalized.append(item)
+        index += 1
+    return normalized
 
 
 if __name__ == "__main__":
