@@ -141,12 +141,17 @@ On an empty response, timeout, write failure, response-parsing fault, readback
 mismatch, or state-restoration failure:
 
 1. Stop the stimulus workflow and report the exact failing command and impact.
-2. Attempt public `sdg2122 recover`; use `recover --usb-reset` only after health
-   probes fail.
-3. If software recovery fails, request a physical generator power cycle. Do not
-   continue issuing low-level probes to an unresponsive endpoint.
-4. Reconfirm `info`, both output states, and both load settings before resuming.
-5. If the failure can originate in CLI rendering, parsing, validation, or
+2. Run public `sdg2122 recover`. It automatically tries interface repair, USB
+   reconfiguration, and device reset, then verifies identity and forces both
+   outputs off at `HZ` if recovery succeeds.
+3. Use `recover --instrument-reset --yes` only when discarding generator
+   settings is acceptable. Use `--port-cycle` only through a narrowly
+   privileged recovery service.
+4. For unattended service, configure an absolute `--power-cycle-helper` that
+   controls only this generator's mains outlet. The tested upload wedge cannot
+   be recovered by removing USB VBUS from this self-powered unit.
+5. Reconfirm `info`, both output states, and both load settings before resuming.
+6. If the failure can originate in CLI rendering, parsing, validation, or
    transport, fix the CLI and add an offline regression test before continuing.
 
 Do not accept `raw` or a private script as the final workaround for a public CLI

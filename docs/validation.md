@@ -58,6 +58,24 @@ recover it; a physical generator power cycle is required. The outputs had
 already been left off at the accepted safe baseline. User-wave upload is not an
 accepted capability and is guarded by `--experimental-usb-upload`.
 
+Further unattended-recovery work established the exact boundary. The control
+endpoint remained alive and returned USBTMC capabilities, but this firmware
+rejected USBTMC abort/CLEAR requests with `EPIPE`. Clearing both bulk endpoint
+halts, resetting alternate setting 0, toggling configuration 0→1,
+`USBDEVFS_RESET`, a Linux port disconnect/reconnect, and removal/restoration of
+all downstream hub USB VBUS did not restore bulk transfers. The generator is
+self-powered, so USB VBUS removal is not a processor power cycle.
+
+Version 0.3.0 retains all those non-mains methods in the structured `recover`
+ladder because they can recover ordinary host/endpoint faults. For this deepest
+firmware wedge, guaranteed unattended service requires a dedicated remotely
+controlled mains outlet through `--power-cycle-helper`. The public CLI's
+machine-readable failed-ladder evidence is
+[`recovery-wedge.json`](../validation/recovery-wedge.json). A same-state SDS824
+check after the recovery experiments measured only 15.6 mVpp on C1 and
+14.6 mVpp on C2, restored all 17 scope settings, and is retained as
+[`recovery-safety.json`](../validation/recovery-safety.json).
+
 ## Acceptance groups
 
 1. `identity`: identity, output state, load, basic-wave snapshot, and cleanup.

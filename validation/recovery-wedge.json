@@ -1,0 +1,83 @@
+{
+  "healthy": false,
+  "initial_path": "/dev/usbtmc2",
+  "power_cycle_required": true,
+  "recommendation": "configure --power-cycle-helper for fully unattended recovery",
+  "serial": "SDG2XCAC2R0658",
+  "stages": [
+    {
+      "attempt": 1,
+      "error": "libusb bulk write failed: [Errno 110] Operation timed out",
+      "healthy": false,
+      "stage": "probe"
+    },
+    {
+      "completed": false,
+      "error": "libusb bulk write failed: [Errno 110] Operation timed out",
+      "stage": "scpi_reset"
+    },
+    {
+      "attempt": 1,
+      "error": "libusb bulk write failed: [Errno 110] Operation timed out",
+      "healthy": false,
+      "stage": "scpi_reset_probe"
+    },
+    {
+      "alternate_setting": 0,
+      "capabilities": "0100000100000000000000000001070f0000000000000000",
+      "class_clear_error": "[Errno 32] Pipe error",
+      "cleared_halts": [
+        "0x01",
+        "0x81"
+      ],
+      "completed": true,
+      "method": "interface",
+      "serial": "SDG2XCAC2R0658",
+      "stage": "interface_repair"
+    },
+    {
+      "attempt": 1,
+      "error": "libusb bulk write failed: [Errno 110] Operation timed out",
+      "healthy": false,
+      "stage": "interface_repair_probe"
+    },
+    {
+      "completed": true,
+      "configuration": 1,
+      "method": "reconfigure",
+      "serial": "SDG2XCAC2R0658",
+      "stage": "reconfigure"
+    },
+    {
+      "attempt": 1,
+      "error": "libusb bulk write failed: [Errno 110] Operation timed out",
+      "healthy": false,
+      "stage": "reconfigure_probe"
+    },
+    {
+      "completed": true,
+      "method": "usb_device_reset",
+      "node": "/dev/bus/usb/001/016",
+      "stage": "usb_device_reset"
+    },
+    {
+      "attempt": 1,
+      "error": "libusb bulk write failed: [Errno 110] Operation timed out",
+      "healthy": false,
+      "stage": "usb_device_reset_probe"
+    },
+    {
+      "completed": true,
+      "method": "port_cycle",
+      "off_seconds": 1.0,
+      "port": "/sys/devices/pci0000:00/0000:00:08.1/0000:05:00.3/usb1/1-1/1-1.1/1-1.1.1/1-1.1.1:1.0/1-1.1.1-port2",
+      "stage": "port_cycle"
+    },
+    {
+      "attempt": 1,
+      "error": "libusb bulk write failed: [Errno 110] Operation timed out",
+      "healthy": false,
+      "stage": "port_cycle_probe"
+    }
+  ]
+}

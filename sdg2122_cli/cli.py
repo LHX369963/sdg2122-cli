@@ -3,8 +3,11 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
+import subprocess
 import sys
+import time
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -18,7 +21,9 @@ from .parsing import (
     normalize_state, parse_legacy_response, parse_quantity, response_value,
 )
 from .transport import (
-    LibusbUsbtmc, LinuxUsbtmc, choose_device, discover_devices, reset_usb_device,
+    LibusbUsbtmc, LinuxUsbtmc, choose_device, cycle_usb_port,
+    discover_devices, reconfigure_usb_device, repair_libusb_interface,
+    reset_usb_device,
 )
 
 SERIAL = "SDG2XCAC2R0658"
@@ -51,16 +56,52 @@ def _add_connection(parser: argparse.ArgumentParser) -> None:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="sdg2122",
-        description="SIGLENT SDG2122X dependency-free USBTMC CLI",
+        description="Guarded SIGLENT SDG2122X USBTMC CLI",
     )
     _add_connection(parser)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("list", help="list attached SIGLENT USBTMC instruments")
     sub.add_parser("info", help="query authoritative identity and USB selection")
     sub.add_parser("config", help="query a practical two-channel snapshot")
-    recover = sub.add_parser("recover", help="probe SCPI health and optionally reset the USB device")
+    recover = sub.add_parser(
+        "recover",
+        help="run layered unattended USB/SCPI recovery",
+    )
     recover.add_argument("--attempts", type=int, default=3)
-    recover.add_argument("--usb-reset", action="store_true")
+    recover.add_argument(
+        "--probe-only", action="store_true",
+        help="probe health without changing USB state",
+    )
+    recover.add_argument(
+        "--instrument-reset", action="store_true",
+        help="also attempt confirmed SCPI *RST before USB resets",
+    )
+    recover.add_argument(
+        "--yes", action="store_true",
+        help="confirm that --instrument-reset may discard generator settings",
+    )
+    recover.add_argument(
+        "--usb-reset", action="store_true",
+        help=argparse.SUPPRESS,
+    )
+    recover.add_argument(
+        "--port-cycle", action="store_true",
+        help="also disconnect/reconnect the Linux USB port (usually needs root)",
+    )
+    recover.add_argument(
+        "--port-off-seconds", type=float, default=2.0,
+    )
+    recover.add_argument(
+        "--power-cycle-helper", type=Path,
+        help="absolute executable called with the USB serial as final fallback",
+    )
+    recover.add_argument(
+        "--power-cycle-timeout", type=float, default=120.0,
+    )
+    recover.add_argument(
+        "--wait-seconds", type=float, default=15.0,
+        help="maximum rediscovery wait after a port/external power cycle",
+    )
 
     commands = sub.add_parser("commands", help="inspect the typed programming-guide catalog")
     csub = commands.add_subparsers(dest="commands_command", required=True)
@@ -610,6 +651,282 @@ def _run_batch(instrument, lines) -> None:
             raise ProtocolError(f"batch line {line_number}: {exc}") from exc
 
 
+def _transport_for(device, backend: str):
+    return (
+        LibusbUsbtmc
+        if backend == "libusb" or (
+            backend == "auto" and device.product_id == "ee38"
+        )
+        else LinuxUsbtmc
+    )
+
+
+def _recovery_probe(args, device) -> str:
+    transport = _transport_for(device, args.backend)
+    with transport(
+        device, timeout_ms=args.timeout,
+        command_delay_ms=args.command_delay,
+        clear_on_open=False, eom_enable=not args.no_eom,
+    ) as instrument:
+        return instrument.query_text("*IDN?", retries=0)
+
+
+def _recovery_safe_off(args, device) -> list[dict]:
+    """Put both connected outputs in the bench's deterministic safe state."""
+    transport = _transport_for(device, args.backend)
+    changes = []
+    with transport(
+        device, timeout_ms=args.timeout,
+        command_delay_ms=args.command_delay,
+        clear_on_open=False, eom_enable=not args.no_eom,
+    ) as instrument:
+        for channel in (1, 2):
+            changes.append(_set_verified(
+                instrument, "output.state", "OFF", channel,
+            ))
+            changes.append(_set_verified(
+                instrument, "output.load", "HZ", channel,
+            ))
+    return changes
+
+
+def _send_scpi_reset(args, device) -> dict:
+    transport = _transport_for(device, args.backend)
+    with transport(
+        device, timeout_ms=args.timeout,
+        command_delay_ms=args.command_delay,
+        clear_on_open=False, eom_enable=not args.no_eom,
+    ) as instrument:
+        # Mute first when the command path is partly alive; *RST follows only
+        # after both OFF writes were accepted by the transport.
+        instrument.write("C1:OUTP OFF")
+        instrument.write("C2:OUTP OFF")
+        instrument.write("*RST")
+    return {"method": "scpi_reset", "completed": True}
+
+
+def _rediscover(
+    args, timeout_seconds: float, serial: str | None = None,
+):
+    deadline = time.monotonic() + max(0.0, timeout_seconds)
+    last_error = None
+    selected_serial = serial or args.serial
+    selected_path = None if selected_serial else args.device
+    while True:
+        try:
+            return choose_device(selected_path, selected_serial)
+        except Sdg2122Error as exc:
+            last_error = exc
+        if time.monotonic() >= deadline:
+            raise ProtocolError(
+                f"device did not reappear before timeout: {last_error}"
+            )
+        time.sleep(0.25)
+
+
+def _run_power_cycle_helper(args, serial: str) -> dict:
+    helper = args.power_cycle_helper
+    if helper is None:
+        raise ProtocolError("no power-cycle helper configured")
+    if not helper.is_absolute():
+        raise ProtocolError("--power-cycle-helper must be an absolute path")
+    if not helper.is_file() or not os.access(helper, os.X_OK):
+        raise ProtocolError(
+            f"power-cycle helper is not executable: {helper}"
+        )
+    try:
+        completed = subprocess.run(
+            [str(helper), serial],
+            text=True, capture_output=True, check=False,
+            timeout=args.power_cycle_timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ProtocolError(
+            f"power-cycle helper timed out after {args.power_cycle_timeout:g}s"
+        ) from exc
+    except OSError as exc:
+        raise ProtocolError(
+            f"cannot execute power-cycle helper {helper}: {exc}"
+        ) from exc
+    result = {
+        "method": "power_cycle_helper",
+        "helper": str(helper), "returncode": completed.returncode,
+        "stdout": completed.stdout[-4096:],
+        "stderr": completed.stderr[-4096:],
+    }
+    if completed.returncode:
+        raise ProtocolError(
+            f"power-cycle helper failed with exit {completed.returncode}: "
+            f"{completed.stderr.strip()}"
+        )
+    result["completed"] = True
+    return result
+
+
+def _run_recovery(args) -> int:
+    if args.attempts < 1:
+        raise ProtocolError("--attempts must be at least 1")
+    if args.wait_seconds < 0:
+        raise ProtocolError("--wait-seconds cannot be negative")
+    if args.power_cycle_timeout <= 0:
+        raise ProtocolError("--power-cycle-timeout must be positive")
+    if args.instrument_reset and not args.yes:
+        raise ProtocolError(
+            "--instrument-reset discards generator settings; rerun with --yes"
+        )
+    if args.probe_only and args.instrument_reset:
+        raise ProtocolError(
+            "--probe-only cannot be combined with --instrument-reset"
+        )
+    device = choose_device(args.device, args.serial)
+    report: dict = {
+        "healthy": False, "serial": device.serial,
+        "initial_path": str(device.path), "stages": [],
+    }
+
+    def probe(
+        label: str, attempts: int = 1, *, safe_off: bool = False,
+    ) -> str | None:
+        nonlocal device
+        for attempt in range(1, attempts + 1):
+            try:
+                identity = _recovery_probe(args, device)
+                stage = {
+                    "stage": label, "attempt": attempt,
+                    "healthy": True, "identity": identity,
+                }
+                if safe_off:
+                    stage["safe_off"] = _recovery_safe_off(args, device)
+                report["stages"].append(stage)
+                report["healthy"] = True
+                report["identity"] = identity
+                return identity
+            except Sdg2122Error as exc:
+                report["stages"].append({
+                    "stage": label, "attempt": attempt,
+                    "healthy": False, "error": str(exc),
+                })
+        return None
+
+    initially_healthy = probe("probe", args.attempts)
+    if initially_healthy and not args.instrument_reset:
+        _json(report)
+        return 0
+    if initially_healthy:
+        # An explicitly requested *RST must be followed by fresh health and
+        # safe-output verification; the pre-reset identity is only evidence.
+        report["healthy"] = False
+        report.pop("identity", None)
+    if args.probe_only:
+        report["recovery_attempted"] = False
+        report["recommendation"] = "run full recover to attempt repair"
+        _json(report)
+        return 2
+
+    if args.instrument_reset:
+        try:
+            result = _send_scpi_reset(args, device)
+            report["stages"].append({"stage": "scpi_reset", **result})
+        except Sdg2122Error as exc:
+            report["stages"].append({
+                "stage": "scpi_reset", "completed": False,
+                "error": str(exc),
+            })
+        time.sleep(3.0)
+        try:
+            device = _rediscover(args, 3.0, device.serial)
+            if probe("scpi_reset_probe", safe_off=True):
+                report["final_path"] = str(device.path)
+                _json(report)
+                return 0
+        except Sdg2122Error as exc:
+            report["stages"].append({
+                "stage": "scpi_reset_rediscover",
+                "healthy": False, "error": str(exc),
+            })
+
+    for label, operation in (
+        ("interface_repair", lambda: repair_libusb_interface(
+            device, timeout_ms=min(args.timeout, 3000),
+        )),
+        ("reconfigure", lambda: reconfigure_usb_device(
+            device, timeout_ms=min(args.timeout, 3000),
+        )),
+        ("usb_device_reset", lambda: {
+            "method": "usb_device_reset",
+            "node": str(reset_usb_device(device)),
+            "completed": True,
+        }),
+    ):
+        try:
+            result = operation()
+            report["stages"].append({"stage": label, **result})
+        except Sdg2122Error as exc:
+            report["stages"].append({
+                "stage": label, "completed": False, "error": str(exc),
+            })
+        time.sleep(1.0 if label != "usb_device_reset" else 2.0)
+        try:
+            device = _rediscover(args, 3.0, device.serial)
+        except Sdg2122Error as exc:
+            report["stages"].append({
+                "stage": f"{label}_rediscover",
+                "healthy": False, "error": str(exc),
+            })
+            continue
+        if probe(f"{label}_probe", safe_off=True):
+            report["final_path"] = str(device.path)
+            _json(report)
+            return 0
+
+    if args.port_cycle:
+        try:
+            result = cycle_usb_port(
+                device, off_seconds=args.port_off_seconds,
+            )
+            report["stages"].append({"stage": "port_cycle", **result})
+            device = _rediscover(
+                args, args.wait_seconds, device.serial,
+            )
+            if probe("port_cycle_probe", safe_off=True):
+                report["final_path"] = str(device.path)
+                _json(report)
+                return 0
+        except Sdg2122Error as exc:
+            report["stages"].append({
+                "stage": "port_cycle", "completed": False,
+                "error": str(exc),
+            })
+
+    if args.power_cycle_helper is not None:
+        try:
+            result = _run_power_cycle_helper(args, device.serial)
+            report["stages"].append({
+                "stage": "power_cycle_helper", **result,
+            })
+            device = _rediscover(
+                args, args.wait_seconds, device.serial,
+            )
+            if probe("power_cycle_probe", safe_off=True):
+                report["final_path"] = str(device.path)
+                _json(report)
+                return 0
+        except Sdg2122Error as exc:
+            report["stages"].append({
+                "stage": "power_cycle_helper",
+                "completed": False, "error": str(exc),
+            })
+
+    report["power_cycle_required"] = args.power_cycle_helper is None
+    report["recommendation"] = (
+        "configure --power-cycle-helper for fully unattended recovery"
+        if args.power_cycle_helper is None
+        else "external power helper ran but SCPI health did not recover"
+    )
+    _json(report)
+    return 2
+
+
 def run(args) -> int:
     if args.command == "list":
         _json([asdict(device) | {"path": str(device.path)} for device in discover_devices()])
@@ -638,40 +955,7 @@ def run(args) -> int:
             _json([s.as_dict() for s in specs])
         return 0
     if args.command == "recover":
-        device = choose_device(args.device, args.serial)
-        transport = (
-            LibusbUsbtmc
-            if args.backend == "libusb" or (
-                args.backend == "auto" and device.product_id == "ee38"
-            )
-            else LinuxUsbtmc
-        )
-        probes = []
-        for attempt in range(1, args.attempts + 1):
-            try:
-                with transport(
-                    device, timeout_ms=args.timeout,
-                    command_delay_ms=args.command_delay,
-                    clear_on_open=False, eom_enable=not args.no_eom,
-                ) as instrument:
-                    identity = instrument.query_text("*IDN?", retries=0)
-                _json({"healthy": True, "attempts": probes + [{"attempt": attempt, "identity": identity}]})
-                return 0
-            except Sdg2122Error as exc:
-                probes.append({"attempt": attempt, "error": str(exc)})
-        if not args.usb_reset:
-            raise ProtocolError(f"health probe failed; rerun with --usb-reset: {probes[-1]['error']}")
-        bus_node = reset_usb_device(device)
-        import time
-        time.sleep(2)
-        device = choose_device(args.device, args.serial)
-        with transport(
-            device, timeout_ms=args.timeout, command_delay_ms=args.command_delay,
-            clear_on_open=False, eom_enable=not args.no_eom,
-        ) as instrument:
-            identity = instrument.query_text("*IDN?", retries=1)
-        _json({"healthy": True, "usb_reset": str(bus_node), "attempts": probes, "identity": identity})
-        return 0
+        return _run_recovery(args)
 
     with _session(args) as instrument:
         if args.command == "info":

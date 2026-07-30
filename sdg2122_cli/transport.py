@@ -595,3 +595,211 @@ def reset_usb_device(device: DeviceInfo) -> Path:
             ) from exc
         raise TransportError(f"USB device reset failed for {node}: {exc}") from exc
     return node
+
+
+def _find_libusb_device(device: DeviceInfo):
+    """Return the PyUSB device matching the already selected USB identity."""
+    try:
+        import usb.core
+        import usb.util
+    except ImportError as exc:
+        raise TransportError(
+            "USB interface recovery requires PyUSB; reinstall sdg2122-cli"
+        ) from exc
+    candidates = usb.core.find(
+        find_all=True,
+        idVendor=int(device.vendor_id, 16),
+        idProduct=int(device.product_id, 16),
+    )
+    try:
+        for candidate in candidates or ():
+            serial = usb.util.get_string(
+                candidate, candidate.iSerialNumber,
+            ) or ""
+            if not device.serial or serial == device.serial:
+                return candidate, usb.util
+    except Exception as exc:
+        raise TransportError(
+            f"cannot inspect USB device for interface recovery: {exc}"
+        ) from exc
+    raise TransportError(
+        f"USB device {device.serial!r} disappeared during recovery"
+    )
+
+
+def repair_libusb_interface(
+    device: DeviceInfo, *, timeout_ms: int = 2000,
+) -> dict:
+    """Repair endpoint state without resetting generator settings.
+
+    The USBTMC class CLEAR request is attempted for standards compliance but
+    is advisory because the tested firmware stalls it. Endpoint halts and the
+    active alternate setting are reset independently, and the kernel driver is
+    always reattached.
+    """
+    usb_device, util = _find_libusb_device(device)
+    detached = False
+    claimed = False
+    result: dict = {"method": "interface", "serial": device.serial}
+    try:
+        if usb_device.is_kernel_driver_active(LibusbUsbtmc.INTERFACE):
+            usb_device.detach_kernel_driver(LibusbUsbtmc.INTERFACE)
+            detached = True
+        util.claim_interface(usb_device, LibusbUsbtmc.INTERFACE)
+        claimed = True
+        try:
+            capabilities = bytes(usb_device.ctrl_transfer(
+                0xA1, 7, 0, LibusbUsbtmc.INTERFACE, 24,
+                timeout=timeout_ms,
+            ))
+            result["capabilities"] = capabilities.hex()
+        except Exception as exc:
+            result["capabilities_error"] = str(exc)
+        try:
+            clear = bytes(usb_device.ctrl_transfer(
+                0xA1, 5, 0, LibusbUsbtmc.INTERFACE, 1,
+                timeout=timeout_ms,
+            ))
+            result["class_clear"] = clear.hex()
+            if clear[:1] == b"\x02":
+                checks = []
+                for _ in range(20):
+                    status = bytes(usb_device.ctrl_transfer(
+                        0xA1, 6, 0, LibusbUsbtmc.INTERFACE, 2,
+                        timeout=timeout_ms,
+                    ))
+                    checks.append(status.hex())
+                    if status[:1] == b"\x01":
+                        break
+                    if status[:1] != b"\x02":
+                        raise TransportError(
+                            f"USBTMC CHECK_CLEAR returned {status!r}"
+                        )
+                    time.sleep(0.05)
+                else:
+                    raise TransportError(
+                        "USBTMC CLEAR remained pending"
+                    )
+                result["class_clear_checks"] = checks
+            elif clear[:1] != b"\x01":
+                raise TransportError(
+                    f"USBTMC INITIATE_CLEAR returned {clear!r}"
+                )
+        except Exception as exc:
+            result["class_clear_error"] = str(exc)
+        cleared = []
+        for endpoint in (
+            LibusbUsbtmc.BULK_OUT, LibusbUsbtmc.BULK_IN,
+        ):
+            try:
+                usb_device.clear_halt(endpoint)
+                cleared.append(f"0x{endpoint:02x}")
+            except Exception as exc:
+                result.setdefault("clear_halt_errors", []).append({
+                    "endpoint": f"0x{endpoint:02x}", "error": str(exc),
+                })
+        result["cleared_halts"] = cleared
+        try:
+            usb_device.set_interface_altsetting(
+                interface=LibusbUsbtmc.INTERFACE, alternate_setting=0,
+            )
+            result["alternate_setting"] = 0
+        except Exception as exc:
+            result["alternate_setting_error"] = str(exc)
+    except Exception as exc:
+        raise TransportError(
+            f"USB interface recovery failed: {exc}"
+        ) from exc
+    finally:
+        if claimed:
+            try:
+                util.release_interface(
+                    usb_device, LibusbUsbtmc.INTERFACE,
+                )
+            except Exception:
+                pass
+        if detached:
+            try:
+                usb_device.attach_kernel_driver(
+                    LibusbUsbtmc.INTERFACE,
+                )
+            except Exception as exc:
+                result["reattach_error"] = str(exc)
+        util.dispose_resources(usb_device)
+    result["completed"] = True
+    return result
+
+
+def reconfigure_usb_device(
+    device: DeviceInfo, *, timeout_ms: int = 2000,
+) -> dict:
+    """Unconfigure and reconfigure only this USB function.
+
+    This is stronger than endpoint repair but weaker than a USB port or
+    instrument power cycle. The self-powered generator and its output settings
+    remain powered.
+    """
+    usb_device, util = _find_libusb_device(device)
+    detached = False
+    result: dict = {"method": "reconfigure", "serial": device.serial}
+    try:
+        if usb_device.is_kernel_driver_active(LibusbUsbtmc.INTERFACE):
+            usb_device.detach_kernel_driver(LibusbUsbtmc.INTERFACE)
+            detached = True
+        usb_device.ctrl_transfer(
+            0x00, 9, 0, 0, None, timeout=timeout_ms,
+        )
+        time.sleep(0.2)
+        usb_device.ctrl_transfer(
+            0x00, 9, 1, 0, None, timeout=timeout_ms,
+        )
+        result["configuration"] = 1
+    except Exception as exc:
+        raise TransportError(
+            f"USB reconfiguration failed: {exc}"
+        ) from exc
+    finally:
+        if detached:
+            try:
+                usb_device.attach_kernel_driver(
+                    LibusbUsbtmc.INTERFACE,
+                )
+            except Exception as exc:
+                result["reattach_error"] = str(exc)
+        util.dispose_resources(usb_device)
+    result["completed"] = True
+    return result
+
+
+def cycle_usb_port(
+    device: DeviceInfo, *, off_seconds: float = 2.0,
+) -> dict:
+    """Logically disconnect and reconnect the selected upstream USB port.
+
+    Linux exposes the stable parent-port ``disable`` attribute on recent
+    kernels. Writing it normally requires root or a narrowly delegated service.
+    It does not remove mains power from a self-powered generator.
+    """
+    if off_seconds < 0.1:
+        raise TransportError("USB port off time must be at least 0.1 seconds")
+    class_link = Path("/sys/class/usbmisc") / device.path.name / "device"
+    try:
+        usb_device = class_link.resolve().parent
+        port = (usb_device / "port").resolve(strict=True)
+        disable = port / "disable"
+        if not disable.is_file():
+            raise OSError("port disable control is unavailable")
+        disable.write_text("1\n")
+        time.sleep(off_seconds)
+        disable.write_text("0\n")
+    except PermissionError as exc:
+        raise TransportError(
+            "permission denied cycling the USB port; run recovery through a "
+            "root-owned service or omit --port-cycle"
+        ) from exc
+    except OSError as exc:
+        raise TransportError(f"USB port cycle failed: {exc}") from exc
+    return {
+        "method": "port_cycle", "port": str(port),
+        "off_seconds": off_seconds, "completed": True,
+    }

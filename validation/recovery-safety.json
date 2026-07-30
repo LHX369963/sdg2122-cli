@@ -1,0 +1,615 @@
+{
+  "group": "recovery-safety",
+  "started": "2026-07-30T15:35:58.738933+08:00",
+  "steps": [
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "timebase.scale",
+        "0.0002"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "timebase.delay",
+        "0"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.switch",
+        "ON",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.impedance",
+        "ONEMeg",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.probe",
+        "DEFault",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.coupling",
+        "DC",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.bwlimit",
+        "FULL",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.scale",
+        "0.5",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.offset",
+        "0",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.switch",
+        "ON",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.impedance",
+        "ONEMeg",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.probe",
+        "DEFault",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.coupling",
+        "DC",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.bwlimit",
+        "FULL",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.scale",
+        "0.5",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.offset",
+        "0",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    }
+  ],
+  "measurements": {
+    "C1": {
+      "pkpk": 0.015625,
+      "max": 0.005208,
+      "min": -0.010417,
+      "mean": -0.00233676,
+      "rms": 0.00381942
+    },
+    "C2": {
+      "pkpk": 0.014583,
+      "max": 0.008333,
+      "min": -0.00625,
+      "mean": 0.00086973,
+      "rms": 0.00164442
+    }
+  },
+  "scope_restore": [
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.impedance",
+        "ONEMeg",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.coupling",
+        "AC",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.scale",
+        "1.00E+00",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.offset",
+        "0.00E+00",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.bwlimit",
+        "FULL",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.probe",
+        "VALue",
+        "1.00E+00",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.switch",
+        "ON",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.impedance",
+        "ONEMeg",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.coupling",
+        "AC",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.scale",
+        "1.00E-01",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.offset",
+        "0.00E+00",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.bwlimit",
+        "FULL",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.probe",
+        "VALue",
+        "1.00E+00",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.switch",
+        "ON",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "timebase.scale",
+        "5.00E-09"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "timebase.delay",
+        "0.00E+00"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "action",
+        "trigger.run"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    }
+  ],
+  "passed": true,
+  "scope_before": {
+    "channels": {
+      "1": {
+        "switch": "ON",
+        "impedance": "ONEMeg",
+        "probe": "1.00E+00",
+        "coupling": "AC",
+        "scale": "1.00E+00",
+        "offset": "0.00E+00",
+        "bwlimit": "FULL"
+      },
+      "2": {
+        "switch": "ON",
+        "impedance": "ONEMeg",
+        "probe": "1.00E+00",
+        "coupling": "AC",
+        "scale": "1.00E-01",
+        "offset": "0.00E+00",
+        "bwlimit": "FULL"
+      }
+    },
+    "timebase": {
+      "scale": "5.00E-09",
+      "delay": "0.00E+00"
+    },
+    "trigger_status": "Auto"
+  },
+  "scope_before_config": {
+    "argv": [
+      "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+      "--serial",
+      "SDS08A0XA08269",
+      "config"
+    ],
+    "returncode": 0,
+    "stdout": "{\n  \"identity\": \"Siglent Technologies,SDS824X HD,SDS08A0XA08269,4.8.12.1.1.6.5\",\n  \"acquisition\": {\n    \"mode\": \"YT\",\n    \"type\": \"NORMal\",\n    \"memory_depth\": \"10M\",\n    \"sample_rate\": \"5.00E+08\",\n    \"points\": \"2.50E+01\"\n  },\n  \"timebase\": {\n    \"scale\": \"5.00E-09\",\n    \"delay\": \"0.00E+00\"\n  },\n  \"channels\": {\n    \"C1\": {\n      \"switch\": \"ON\",\n      \"visible\": \"ON\",\n      \"coupling\": \"AC\",\n      \"impedance\": \"ONEMeg\",\n      \"probe\": \"1.00E+00\",\n      \"scale\": \"1.00E+00\",\n      \"offset\": \"0.00E+00\",\n      \"invert\": \"OFF\",\n      \"bandwidth_limit\": \"FULL\"\n    },\n    \"C2\": {\n      \"switch\": \"ON\",\n      \"visible\": \"ON\",\n      \"coupling\": \"AC\",\n      \"impedance\": \"ONEMeg\",\n      \"probe\": \"1.00E+00\",\n      \"scale\": \"1.00E-01\",\n      \"offset\": \"0.00E+00\",\n      \"invert\": \"OFF\",\n      \"bandwidth_limit\": \"FULL\"\n    },\n    \"C3\": {\n      \"switch\": \"OFF\",\n      \"visible\": \"ON\",\n      \"coupling\": \"DC\",\n      \"impedance\": \"ONEMeg\",\n      \"probe\": \"1.00E+00\",\n      \"scale\": \"1.00E+00\",\n      \"offset\": \"0.00E+00\",\n      \"invert\": \"OFF\",\n      \"bandwidth_limit\": \"FULL\"\n    },\n    \"C4\": {\n      \"switch\": \"ON\",\n      \"visible\": \"ON\",\n      \"coupling\": \"DC\",\n      \"impedance\": \"ONEMeg\",\n      \"probe\": \"1.00E+01\",\n      \"scale\": \"1.00E+00\",\n      \"offset\": \"0.00E+00\",\n      \"invert\": \"OFF\",\n      \"bandwidth_limit\": \"FULL\"\n    }\n  },\n  \"trigger\": {\n    \"status\": \"Auto\",\n    \"mode\": \"AUTO\",\n    \"type\": \"EDGE\"\n  }\n}\n",
+    "stderr": "",
+    "data": {
+      "identity": "Siglent Technologies,SDS824X HD,SDS08A0XA08269,4.8.12.1.1.6.5",
+      "acquisition": {
+        "mode": "YT",
+        "type": "NORMal",
+        "memory_depth": "10M",
+        "sample_rate": "5.00E+08",
+        "points": "2.50E+01"
+      },
+      "timebase": {
+        "scale": "5.00E-09",
+        "delay": "0.00E+00"
+      },
+      "channels": {
+        "C1": {
+          "switch": "ON",
+          "visible": "ON",
+          "coupling": "AC",
+          "impedance": "ONEMeg",
+          "probe": "1.00E+00",
+          "scale": "1.00E+00",
+          "offset": "0.00E+00",
+          "invert": "OFF",
+          "bandwidth_limit": "FULL"
+        },
+        "C2": {
+          "switch": "ON",
+          "visible": "ON",
+          "coupling": "AC",
+          "impedance": "ONEMeg",
+          "probe": "1.00E+00",
+          "scale": "1.00E-01",
+          "offset": "0.00E+00",
+          "invert": "OFF",
+          "bandwidth_limit": "FULL"
+        },
+        "C3": {
+          "switch": "OFF",
+          "visible": "ON",
+          "coupling": "DC",
+          "impedance": "ONEMeg",
+          "probe": "1.00E+00",
+          "scale": "1.00E+00",
+          "offset": "0.00E+00",
+          "invert": "OFF",
+          "bandwidth_limit": "FULL"
+        },
+        "C4": {
+          "switch": "ON",
+          "visible": "ON",
+          "coupling": "DC",
+          "impedance": "ONEMeg",
+          "probe": "1.00E+01",
+          "scale": "1.00E+00",
+          "offset": "0.00E+00",
+          "invert": "OFF",
+          "bandwidth_limit": "FULL"
+        }
+      },
+      "trigger": {
+        "status": "Auto",
+        "mode": "AUTO",
+        "type": "EDGE"
+      }
+    }
+  },
+  "finished": "2026-07-30T15:36:06.925923+08:00"
+}

@@ -24,6 +24,8 @@ USB f4ec:ee38
 - Write/readback verification instead of assuming a successful configuration
 - Local SDG2122X frequency, output-load, amplitude, and offset guardrails
 - State-restoring SDG2122X-to-SDS824X HD connected acceptance tool
+- Layered unattended recovery with endpoint repair, USB reconfiguration/device
+  reset, optional port cycling, and a verified external-power helper contract
 
 Firmware updates, bootloaders, option unlocking, and reflashing are deliberately
 out of scope.
@@ -169,13 +171,39 @@ not routine use.
 
 ```bash
 sdg2122 recover
-sdg2122 recover --usb-reset
+sdg2122 recover --probe-only
+sdg2122 recover --instrument-reset --yes
+sudo sdg2122 recover --port-cycle
+sdg2122 recover --power-cycle-helper /usr/local/sbin/cycle-sdg2122
 ```
 
-The second form resets only the USB device after repeated failed `*IDN?`
-probes. It does not reset generator settings, and it cannot recover the
-user-wave-upload firmware wedge. Use `raw` only when a task has no typed
-command:
+`recover` now emits one machine-readable JSON report and uses this default,
+settings-preserving ladder:
+
+1. bounded `*IDN?` probes;
+2. USBTMC capability/CLEAR attempt, endpoint halt clearing, and alternate
+   setting reset;
+3. USB configuration 0 → 1;
+4. `USBDEVFS_RESET`;
+5. identity verification and a fail-safe `CH1/CH2 OFF, LOAD HZ` state if any
+   recovery stage succeeds.
+
+`--instrument-reset --yes` adds a confirmed `*RST` attempt. `--port-cycle`
+adds Linux's upstream-port disconnect/reconnect and normally requires a
+root-owned service; it still does not remove mains power from this self-powered
+instrument. `--power-cycle-helper` is the final unattended fallback. The helper
+must be an absolute executable, receives the USB serial as its sole argument,
+must power-cycle only the intended generator, and must return zero only after
+power is restored. The CLI then waits for rediscovery, verifies `*IDN?`, and
+enforces both outputs off with `HZ` load.
+
+The tested firmware's user-wave wedge survived endpoint repair, USB
+reconfiguration, device reset, logical port disconnect, and even downstream
+USB VBUS removal. Consequently a remotely controlled mains outlet/relay is
+required for guaranteed unattended recovery from that firmware defect. See
+[`docs/unattended-recovery.md`](docs/unattended-recovery.md).
+
+Use `raw` only when a task has no typed command:
 
 ```bash
 sdg2122 raw 'C1:BSWV?' --read
