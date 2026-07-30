@@ -2,7 +2,7 @@
 
 ## Bench
 
-- Generator: `Siglent Technologies,SDG2122X,SDG2XCAC2R0658,2.01.01`
+- Generator: `Siglent Technologies,SDG2122X,SDG2XCAC2R0658,2.01.01.23R8`
 - Generator USB: `f4ec:ee38`
 - Oscilloscope: `SDS824X HD`, serial `SDS08A0XA08269`
 - Wiring: SDG CH1 → SDS C1; SDG CH2 → SDS C2
@@ -24,17 +24,39 @@ the run failed.
 
 ## Current status
 
-The USB descriptor and authoritative identity were observed on 2026-07-30.
-During early transport diagnosis, this firmware rejected USBTMC `CLEAR` with
-`EPIPE`. After subsequent low-level protocol experiments the USB command
-endpoint stopped responding; USB authorization toggles and bus resets did not
-restore it. A physical generator power cycle is required before analog
-acceptance resumes.
+Six public-CLI acceptance groups completed on 2026-07-30. Each accepted report
+records successful generator cleanup and all 17 scope-state restoration
+operations:
 
-No waveform accuracy, bandwidth, flatness, phase, modulation, sweep, burst, or
-arbitrary-waveform claim is accepted yet. Machine-readable reports will be
-added here only after the public CLI completes each test and restores a safe
-final state.
+- [`identity.json`](../validation/identity.json): identity, two-channel state,
+  1 Mohm receiver configuration, and safe baseline.
+- [`levels.json`](../validation/levels.json): both 1 kHz / 2 Vpp sine outputs
+  measured about 2.02 Vpp and 1.000 kHz at 0.5 V/div.
+- [`waveforms.json`](../validation/waveforms.json): sine, square, ramp, and
+  pulse passed on both channels at about 2.02–2.09 Vpp.
+- [`modes.json`](../validation/modes.json): AM and FM physical range changes;
+  sweep and N-cycle burst screenshots are
+  [`modes-sweep.png`](../validation/modes-sweep.png) and
+  [`modes-burst.png`](../validation/modes-burst.png).
+- [`phase.json`](../validation/phase.json): synchronized records measured
+  0.003°, 30.021°, 89.999°, and 179.974° for requested 0°, 30°, 90°, and 180°.
+- [`arb.json`](../validation/arb.json): built-in Cardiac output measured about
+  1.76 Vpp on both channels; see
+  [`arb-cardiac.png`](../validation/arb-cardiac.png).
+
+These results demonstrate only the listed safe operating points, not full
+bandwidth, flatness, modulation accuracy, sweep endpoint accuracy, or general
+arbitrary-wave fidelity.
+
+The firmware rejects USBTMC `CLEAR`, uses a stale response bTag and delayed
+query pipeline, and sometimes emits a four-byte all-zero packet. The default
+libusb backend contains narrowly scoped workarounds for those observed defects.
+
+After the accepted groups, a separate documented minimum-size user-wave upload
+test wedged the USB endpoint. USB device reset and authorization cycling did not
+recover it; a physical generator power cycle is required. The outputs had
+already been left off at the accepted safe baseline. User-wave upload is not an
+accepted capability and is guarded by `--experimental-usb-upload`.
 
 ## Acceptance groups
 

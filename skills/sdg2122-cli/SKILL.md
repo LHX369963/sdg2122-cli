@@ -14,7 +14,7 @@ making coverage or physical-output claims.
 Treat `*IDN?` as authoritative. The validated target is:
 
 ```text
-Siglent Technologies,SDG2122X,SDG2XCAC2R0658,2.01.01
+Siglent Technologies,SDG2122X,SDG2XCAC2R0658,2.01.01.23R8
 ```
 
 Expect USB `f4ec:ee38`. Host USB databases may incorrectly describe this VID:PID
@@ -84,8 +84,13 @@ Verify cleanup with `get output.state` and `get output.load` on both channels.
 Never leave either output enabled merely to preserve a validation baseline.
 
 Only one of modulation, sweep, and burst should be active on a channel. Disable
-the previous mode before enabling the next. Treat `phase-align` as an immediate
-two-channel state change and require its `--yes` confirmation.
+the previous mode before enabling the next. `phase-align` immediately equalizes
+the live channel phases; require its `--yes` confirmation.
+
+For a controlled relative phase, use `phase.mode PHASELOCKED`, establish the
+zero reference with `phase-align`, enable `coupling.phase`, then set
+`coupling.phase_deviation`. Disable phase coupling during cleanup. Do not treat
+independent scalar measurements as phase evidence.
 
 ## Validate physical output with SDS824
 
@@ -123,6 +128,14 @@ timing, or arbitrary-wave fidelity beyond the retained scope evidence.
 This firmware has rejected USBTMC class `CLEAR` with `EPIPE`. Normal CLI
 sessions therefore do not clear on open. Do not add automatic CLEAR merely to
 copy another instrument CLI.
+
+Firmware 2.01.01.23R8 also returns stale bTags, a delayed query response, and
+occasionally a four-byte all-zero packet. Keep the default `--backend auto`,
+which selects the tested libusb workaround. The kernel backend is diagnostic.
+User arbitrary-wave upload is not accepted: the documented minimum upload
+wedged the endpoint and required a physical power cycle. Do not use
+`--experimental-usb-upload` for routine work; built-in arbitrary waves remain
+supported and physically validated.
 
 On an empty response, timeout, write failure, response-parsing fault, readback
 mismatch, or state-restoration failure:

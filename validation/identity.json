@@ -1,0 +1,949 @@
+{
+  "group": "identity",
+  "started": "2026-07-30T14:28:04.737783+08:00",
+  "steps": [
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sdg2122/.venv/bin/sdg2122",
+        "--serial",
+        "SDG2XCAC2R0658",
+        "info"
+      ],
+      "returncode": 0,
+      "stdout": "{\n  \"identity\": \"Siglent Technologies,SDG2122X,SDG2XCAC2R0658,2.01.01.23R8\",\n  \"usb\": {\n    \"manufacturer\": \"Siglent\",\n    \"path\": \"/dev/usbtmc3\",\n    \"product\": \"SDG2122X\",\n    \"product_id\": \"ee38\",\n    \"serial\": \"SDG2XCAC2R0658\",\n    \"vendor_id\": \"f4ec\"\n  }\n}\n",
+      "stderr": "",
+      "data": {
+        "identity": "Siglent Technologies,SDG2122X,SDG2XCAC2R0658,2.01.01.23R8",
+        "usb": {
+          "manufacturer": "Siglent",
+          "path": "/dev/usbtmc3",
+          "product": "SDG2122X",
+          "product_id": "ee38",
+          "serial": "SDG2XCAC2R0658",
+          "vendor_id": "f4ec"
+        }
+      }
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "info"
+      ],
+      "returncode": 0,
+      "stdout": "{\n  \"manufacturer\": \"Siglent Technologies\",\n  \"model\": \"SDS824X HD\",\n  \"serial\": \"SDS08A0XA08269\",\n  \"firmware\": \"4.8.12.1.1.6.5\",\n  \"device\": \"/dev/usbtmc0\",\n  \"usb\": \"f4ec:1017\"\n}\n",
+      "stderr": "",
+      "data": {
+        "manufacturer": "Siglent Technologies",
+        "model": "SDS824X HD",
+        "serial": "SDS08A0XA08269",
+        "firmware": "4.8.12.1.1.6.5",
+        "device": "/dev/usbtmc0",
+        "usb": "f4ec:1017"
+      }
+    }
+  ],
+  "measurements": {},
+  "cleanup": [
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sdg2122/.venv/bin/sdg2122",
+        "--serial",
+        "SDG2XCAC2R0658",
+        "set",
+        "output.state",
+        "OFF",
+        "--channel",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "{\n  \"actual\": \"OFF\",\n  \"canonical\": \"OFF\",\n  \"command\": \"C1:OUTP OFF\",\n  \"requested\": \"OFF\",\n  \"response\": \"C1:OUTP OFF,LOAD,HZ,PLRT,NOR\"\n}\n",
+      "stderr": "",
+      "data": {
+        "actual": "OFF",
+        "canonical": "OFF",
+        "command": "C1:OUTP OFF",
+        "requested": "OFF",
+        "response": "C1:OUTP OFF,LOAD,HZ,PLRT,NOR"
+      }
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sdg2122/.venv/bin/sdg2122",
+        "--serial",
+        "SDG2XCAC2R0658",
+        "set",
+        "modulation.state",
+        "OFF",
+        "--channel",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "{\n  \"actual\": \"OFF\",\n  \"canonical\": \"OFF\",\n  \"command\": \"C1:MDWV STATE,OFF\",\n  \"requested\": \"OFF\",\n  \"response\": \"C1:MDWV STATE,OFF\"\n}\n",
+      "stderr": "",
+      "data": {
+        "actual": "OFF",
+        "canonical": "OFF",
+        "command": "C1:MDWV STATE,OFF",
+        "requested": "OFF",
+        "response": "C1:MDWV STATE,OFF"
+      }
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sdg2122/.venv/bin/sdg2122",
+        "--serial",
+        "SDG2XCAC2R0658",
+        "set",
+        "sweep.state",
+        "OFF",
+        "--channel",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "{\n  \"actual\": \"OFF\",\n  \"canonical\": \"OFF\",\n  \"command\": \"C1:SWWV STATE,OFF\",\n  \"requested\": \"OFF\",\n  \"response\": \"C1:SWWV STATE,OFF\"\n}\n",
+      "stderr": "",
+      "data": {
+        "actual": "OFF",
+        "canonical": "OFF",
+        "command": "C1:SWWV STATE,OFF",
+        "requested": "OFF",
+        "response": "C1:SWWV STATE,OFF"
+      }
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sdg2122/.venv/bin/sdg2122",
+        "--serial",
+        "SDG2XCAC2R0658",
+        "set",
+        "burst.state",
+        "OFF",
+        "--channel",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "{\n  \"actual\": \"OFF\",\n  \"canonical\": \"OFF\",\n  \"command\": \"C1:BTWV STATE,OFF\",\n  \"requested\": \"OFF\",\n  \"response\": \"C1:BTWV STATE,OFF\"\n}\n",
+      "stderr": "",
+      "data": {
+        "actual": "OFF",
+        "canonical": "OFF",
+        "command": "C1:BTWV STATE,OFF",
+        "requested": "OFF",
+        "response": "C1:BTWV STATE,OFF"
+      }
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sdg2122/.venv/bin/sdg2122",
+        "--serial",
+        "SDG2XCAC2R0658",
+        "output",
+        "--channel",
+        "1",
+        "--waveform",
+        "sine",
+        "--frequency",
+        "1kHz",
+        "--amplitude",
+        "2Vpp",
+        "--offset",
+        "0V",
+        "--phase",
+        "0",
+        "--load",
+        "HZ",
+        "--disable"
+      ],
+      "returncode": 0,
+      "stdout": "{\n  \"before\": {\n    \"output\": {\n      \"LOAD\": \"HZ\",\n      \"PLRT\": \"NOR\",\n      \"STATE\": \"OFF\",\n      \"channel\": \"C1\",\n      \"command\": \"OUTP\",\n      \"raw\": \"C1:OUTP OFF,LOAD,HZ,PLRT,NOR\"\n    },\n    \"wave\": {\n      \"AMP\": \"2V\",\n      \"AMPVRMS\": \"0.707Vrms\",\n      \"FRQ\": \"1000HZ\",\n      \"HLEV\": \"1V\",\n      \"LLEV\": \"-1V\",\n      \"OFST\": \"0V\",\n      \"PERI\": \"0.001S\",\n      \"PHSE\": \"0\",\n      \"WVTP\": \"SINE\",\n      \"channel\": \"C1\",\n      \"command\": \"BSWV\",\n      \"raw\": \"C1:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0\"\n    }\n  },\n  \"changes\": [\n    {\n      \"actual\": \"SINE\",\n      \"canonical\": \"SINE\",\n      \"command\": \"C1:BSWV WVTP,SINE\",\n      \"requested\": \"SINE\",\n      \"response\": \"C1:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0\"\n    },\n    {\n      \"actual\": \"1000HZ\",\n      \"canonical\": \"1000\",\n      \"command\": \"C1:BSWV FRQ,1000\",\n      \"requested\": \"1kHz\",\n      \"response\": \"C1:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0\"\n    },\n    {\n      \"actual\": \"2V\",\n      \"canonical\": \"2\",\n      \"command\": \"C1:BSWV AMP,2\",\n      \"requested\": \"2Vpp\",\n      \"response\": \"C1:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0\"\n    },\n    {\n      \"actual\": \"0V\",\n      \"canonical\": \"0\",\n      \"command\": \"C1:BSWV OFST,0\",\n      \"requested\": \"0V\",\n      \"response\": \"C1:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0\"\n    },\n    {\n      \"actual\": \"0\",\n      \"canonical\": \"0\",\n      \"command\": \"C1:BSWV PHSE,0\",\n      \"requested\": \"0\",\n      \"response\": \"C1:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0\"\n    },\n    {\n      \"actual\": \"HZ\",\n      \"canonical\": \"HZ\",\n      \"command\": \"C1:OUTP LOAD,HZ\",\n      \"requested\": \"HZ\",\n      \"response\": \"C1:OUTP OFF,LOAD,HZ,PLRT,NOR\"\n    },\n    {\n      \"actual\": \"OFF\",\n      \"canonical\": \"OFF\",\n      \"command\": \"C1:OUTP OFF\",\n      \"requested\": \"OFF\",\n      \"response\": \"C1:OUTP OFF,LOAD,HZ,PLRT,NOR\"\n    }\n  ],\n  \"channel\": 1,\n  \"readback\": {\n    \"output\": {\n      \"LOAD\": \"HZ\",\n      \"PLRT\": \"NOR\",\n      \"STATE\": \"OFF\",\n      \"channel\": \"C1\",\n      \"command\": \"OUTP\",\n      \"raw\": \"C1:OUTP OFF,LOAD,HZ,PLRT,NOR\"\n    },\n    \"wave\": {\n      \"AMP\": \"2V\",\n      \"AMPVRMS\": \"0.707Vrms\",\n      \"FRQ\": \"1000HZ\",\n      \"HLEV\": \"1V\",\n      \"LLEV\": \"-1V\",\n      \"OFST\": \"0V\",\n      \"PERI\": \"0.001S\",\n      \"PHSE\": \"0\",\n      \"WVTP\": \"SINE\",\n      \"channel\": \"C1\",\n      \"command\": \"BSWV\",\n      \"raw\": \"C1:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0\"\n    }\n  }\n}\n",
+      "stderr": "",
+      "data": {
+        "before": {
+          "output": {
+            "LOAD": "HZ",
+            "PLRT": "NOR",
+            "STATE": "OFF",
+            "channel": "C1",
+            "command": "OUTP",
+            "raw": "C1:OUTP OFF,LOAD,HZ,PLRT,NOR"
+          },
+          "wave": {
+            "AMP": "2V",
+            "AMPVRMS": "0.707Vrms",
+            "FRQ": "1000HZ",
+            "HLEV": "1V",
+            "LLEV": "-1V",
+            "OFST": "0V",
+            "PERI": "0.001S",
+            "PHSE": "0",
+            "WVTP": "SINE",
+            "channel": "C1",
+            "command": "BSWV",
+            "raw": "C1:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0"
+          }
+        },
+        "changes": [
+          {
+            "actual": "SINE",
+            "canonical": "SINE",
+            "command": "C1:BSWV WVTP,SINE",
+            "requested": "SINE",
+            "response": "C1:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0"
+          },
+          {
+            "actual": "1000HZ",
+            "canonical": "1000",
+            "command": "C1:BSWV FRQ,1000",
+            "requested": "1kHz",
+            "response": "C1:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0"
+          },
+          {
+            "actual": "2V",
+            "canonical": "2",
+            "command": "C1:BSWV AMP,2",
+            "requested": "2Vpp",
+            "response": "C1:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0"
+          },
+          {
+            "actual": "0V",
+            "canonical": "0",
+            "command": "C1:BSWV OFST,0",
+            "requested": "0V",
+            "response": "C1:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0"
+          },
+          {
+            "actual": "0",
+            "canonical": "0",
+            "command": "C1:BSWV PHSE,0",
+            "requested": "0",
+            "response": "C1:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0"
+          },
+          {
+            "actual": "HZ",
+            "canonical": "HZ",
+            "command": "C1:OUTP LOAD,HZ",
+            "requested": "HZ",
+            "response": "C1:OUTP OFF,LOAD,HZ,PLRT,NOR"
+          },
+          {
+            "actual": "OFF",
+            "canonical": "OFF",
+            "command": "C1:OUTP OFF",
+            "requested": "OFF",
+            "response": "C1:OUTP OFF,LOAD,HZ,PLRT,NOR"
+          }
+        ],
+        "channel": 1,
+        "readback": {
+          "output": {
+            "LOAD": "HZ",
+            "PLRT": "NOR",
+            "STATE": "OFF",
+            "channel": "C1",
+            "command": "OUTP",
+            "raw": "C1:OUTP OFF,LOAD,HZ,PLRT,NOR"
+          },
+          "wave": {
+            "AMP": "2V",
+            "AMPVRMS": "0.707Vrms",
+            "FRQ": "1000HZ",
+            "HLEV": "1V",
+            "LLEV": "-1V",
+            "OFST": "0V",
+            "PERI": "0.001S",
+            "PHSE": "0",
+            "WVTP": "SINE",
+            "channel": "C1",
+            "command": "BSWV",
+            "raw": "C1:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0"
+          }
+        }
+      }
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sdg2122/.venv/bin/sdg2122",
+        "--serial",
+        "SDG2XCAC2R0658",
+        "set",
+        "output.state",
+        "OFF",
+        "--channel",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "{\n  \"actual\": \"OFF\",\n  \"canonical\": \"OFF\",\n  \"command\": \"C2:OUTP OFF\",\n  \"requested\": \"OFF\",\n  \"response\": \"C2:OUTP OFF,LOAD,HZ,PLRT,NOR\"\n}\n",
+      "stderr": "",
+      "data": {
+        "actual": "OFF",
+        "canonical": "OFF",
+        "command": "C2:OUTP OFF",
+        "requested": "OFF",
+        "response": "C2:OUTP OFF,LOAD,HZ,PLRT,NOR"
+      }
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sdg2122/.venv/bin/sdg2122",
+        "--serial",
+        "SDG2XCAC2R0658",
+        "set",
+        "modulation.state",
+        "OFF",
+        "--channel",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "{\n  \"actual\": \"OFF\",\n  \"canonical\": \"OFF\",\n  \"command\": \"C2:MDWV STATE,OFF\",\n  \"requested\": \"OFF\",\n  \"response\": \"C2:MDWV STATE,OFF\"\n}\n",
+      "stderr": "",
+      "data": {
+        "actual": "OFF",
+        "canonical": "OFF",
+        "command": "C2:MDWV STATE,OFF",
+        "requested": "OFF",
+        "response": "C2:MDWV STATE,OFF"
+      }
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sdg2122/.venv/bin/sdg2122",
+        "--serial",
+        "SDG2XCAC2R0658",
+        "set",
+        "sweep.state",
+        "OFF",
+        "--channel",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "{\n  \"actual\": \"OFF\",\n  \"canonical\": \"OFF\",\n  \"command\": \"C2:SWWV STATE,OFF\",\n  \"requested\": \"OFF\",\n  \"response\": \"C2:SWWV STATE,OFF\"\n}\n",
+      "stderr": "",
+      "data": {
+        "actual": "OFF",
+        "canonical": "OFF",
+        "command": "C2:SWWV STATE,OFF",
+        "requested": "OFF",
+        "response": "C2:SWWV STATE,OFF"
+      }
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sdg2122/.venv/bin/sdg2122",
+        "--serial",
+        "SDG2XCAC2R0658",
+        "set",
+        "burst.state",
+        "OFF",
+        "--channel",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "{\n  \"actual\": \"OFF\",\n  \"canonical\": \"OFF\",\n  \"command\": \"C2:BTWV STATE,OFF\",\n  \"requested\": \"OFF\",\n  \"response\": \"C2:BTWV STATE,OFF\"\n}\n",
+      "stderr": "",
+      "data": {
+        "actual": "OFF",
+        "canonical": "OFF",
+        "command": "C2:BTWV STATE,OFF",
+        "requested": "OFF",
+        "response": "C2:BTWV STATE,OFF"
+      }
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sdg2122/.venv/bin/sdg2122",
+        "--serial",
+        "SDG2XCAC2R0658",
+        "output",
+        "--channel",
+        "2",
+        "--waveform",
+        "sine",
+        "--frequency",
+        "1kHz",
+        "--amplitude",
+        "2Vpp",
+        "--offset",
+        "0V",
+        "--phase",
+        "0",
+        "--load",
+        "HZ",
+        "--disable"
+      ],
+      "returncode": 0,
+      "stdout": "{\n  \"before\": {\n    \"output\": {\n      \"LOAD\": \"HZ\",\n      \"PLRT\": \"NOR\",\n      \"STATE\": \"OFF\",\n      \"channel\": \"C2\",\n      \"command\": \"OUTP\",\n      \"raw\": \"C2:OUTP OFF,LOAD,HZ,PLRT,NOR\"\n    },\n    \"wave\": {\n      \"AMP\": \"2V\",\n      \"AMPVRMS\": \"0.707Vrms\",\n      \"FRQ\": \"1000HZ\",\n      \"HLEV\": \"1V\",\n      \"LLEV\": \"-1V\",\n      \"OFST\": \"0V\",\n      \"PERI\": \"0.001S\",\n      \"PHSE\": \"0\",\n      \"WVTP\": \"SINE\",\n      \"channel\": \"C2\",\n      \"command\": \"BSWV\",\n      \"raw\": \"C2:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0\"\n    }\n  },\n  \"changes\": [\n    {\n      \"actual\": \"SINE\",\n      \"canonical\": \"SINE\",\n      \"command\": \"C2:BSWV WVTP,SINE\",\n      \"requested\": \"SINE\",\n      \"response\": \"C2:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0\"\n    },\n    {\n      \"actual\": \"1000HZ\",\n      \"canonical\": \"1000\",\n      \"command\": \"C2:BSWV FRQ,1000\",\n      \"requested\": \"1kHz\",\n      \"response\": \"C2:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0\"\n    },\n    {\n      \"actual\": \"2V\",\n      \"canonical\": \"2\",\n      \"command\": \"C2:BSWV AMP,2\",\n      \"requested\": \"2Vpp\",\n      \"response\": \"C2:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0\"\n    },\n    {\n      \"actual\": \"0V\",\n      \"canonical\": \"0\",\n      \"command\": \"C2:BSWV OFST,0\",\n      \"requested\": \"0V\",\n      \"response\": \"C2:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0\"\n    },\n    {\n      \"actual\": \"0\",\n      \"canonical\": \"0\",\n      \"command\": \"C2:BSWV PHSE,0\",\n      \"requested\": \"0\",\n      \"response\": \"C2:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0\"\n    },\n    {\n      \"actual\": \"HZ\",\n      \"canonical\": \"HZ\",\n      \"command\": \"C2:OUTP LOAD,HZ\",\n      \"requested\": \"HZ\",\n      \"response\": \"C2:OUTP OFF,LOAD,HZ,PLRT,NOR\"\n    },\n    {\n      \"actual\": \"OFF\",\n      \"canonical\": \"OFF\",\n      \"command\": \"C2:OUTP OFF\",\n      \"requested\": \"OFF\",\n      \"response\": \"C2:OUTP OFF,LOAD,HZ,PLRT,NOR\"\n    }\n  ],\n  \"channel\": 2,\n  \"readback\": {\n    \"output\": {\n      \"LOAD\": \"HZ\",\n      \"PLRT\": \"NOR\",\n      \"STATE\": \"OFF\",\n      \"channel\": \"C2\",\n      \"command\": \"OUTP\",\n      \"raw\": \"C2:OUTP OFF,LOAD,HZ,PLRT,NOR\"\n    },\n    \"wave\": {\n      \"AMP\": \"2V\",\n      \"AMPVRMS\": \"0.707Vrms\",\n      \"FRQ\": \"1000HZ\",\n      \"HLEV\": \"1V\",\n      \"LLEV\": \"-1V\",\n      \"OFST\": \"0V\",\n      \"PERI\": \"0.001S\",\n      \"PHSE\": \"0\",\n      \"WVTP\": \"SINE\",\n      \"channel\": \"C2\",\n      \"command\": \"BSWV\",\n      \"raw\": \"C2:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0\"\n    }\n  }\n}\n",
+      "stderr": "",
+      "data": {
+        "before": {
+          "output": {
+            "LOAD": "HZ",
+            "PLRT": "NOR",
+            "STATE": "OFF",
+            "channel": "C2",
+            "command": "OUTP",
+            "raw": "C2:OUTP OFF,LOAD,HZ,PLRT,NOR"
+          },
+          "wave": {
+            "AMP": "2V",
+            "AMPVRMS": "0.707Vrms",
+            "FRQ": "1000HZ",
+            "HLEV": "1V",
+            "LLEV": "-1V",
+            "OFST": "0V",
+            "PERI": "0.001S",
+            "PHSE": "0",
+            "WVTP": "SINE",
+            "channel": "C2",
+            "command": "BSWV",
+            "raw": "C2:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0"
+          }
+        },
+        "changes": [
+          {
+            "actual": "SINE",
+            "canonical": "SINE",
+            "command": "C2:BSWV WVTP,SINE",
+            "requested": "SINE",
+            "response": "C2:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0"
+          },
+          {
+            "actual": "1000HZ",
+            "canonical": "1000",
+            "command": "C2:BSWV FRQ,1000",
+            "requested": "1kHz",
+            "response": "C2:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0"
+          },
+          {
+            "actual": "2V",
+            "canonical": "2",
+            "command": "C2:BSWV AMP,2",
+            "requested": "2Vpp",
+            "response": "C2:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0"
+          },
+          {
+            "actual": "0V",
+            "canonical": "0",
+            "command": "C2:BSWV OFST,0",
+            "requested": "0V",
+            "response": "C2:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0"
+          },
+          {
+            "actual": "0",
+            "canonical": "0",
+            "command": "C2:BSWV PHSE,0",
+            "requested": "0",
+            "response": "C2:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0"
+          },
+          {
+            "actual": "HZ",
+            "canonical": "HZ",
+            "command": "C2:OUTP LOAD,HZ",
+            "requested": "HZ",
+            "response": "C2:OUTP OFF,LOAD,HZ,PLRT,NOR"
+          },
+          {
+            "actual": "OFF",
+            "canonical": "OFF",
+            "command": "C2:OUTP OFF",
+            "requested": "OFF",
+            "response": "C2:OUTP OFF,LOAD,HZ,PLRT,NOR"
+          }
+        ],
+        "channel": 2,
+        "readback": {
+          "output": {
+            "LOAD": "HZ",
+            "PLRT": "NOR",
+            "STATE": "OFF",
+            "channel": "C2",
+            "command": "OUTP",
+            "raw": "C2:OUTP OFF,LOAD,HZ,PLRT,NOR"
+          },
+          "wave": {
+            "AMP": "2V",
+            "AMPVRMS": "0.707Vrms",
+            "FRQ": "1000HZ",
+            "HLEV": "1V",
+            "LLEV": "-1V",
+            "OFST": "0V",
+            "PERI": "0.001S",
+            "PHSE": "0",
+            "WVTP": "SINE",
+            "channel": "C2",
+            "command": "BSWV",
+            "raw": "C2:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0"
+          }
+        }
+      }
+    }
+  ],
+  "passed": true,
+  "scope_before": {
+    "channels": {
+      "1": {
+        "switch": "ON",
+        "impedance": "ONEMeg",
+        "probe": "1.00E+00",
+        "coupling": "AC",
+        "scale": "1.00E+00",
+        "offset": "0.00E+00",
+        "bwlimit": "FULL"
+      },
+      "2": {
+        "switch": "ON",
+        "impedance": "ONEMeg",
+        "probe": "1.00E+00",
+        "coupling": "AC",
+        "scale": "1.00E-01",
+        "offset": "0.00E+00",
+        "bwlimit": "FULL"
+      }
+    },
+    "timebase": {
+      "scale": "5.00E-09",
+      "delay": "0.00E+00"
+    },
+    "trigger_status": "Auto"
+  },
+  "generator_config": {
+    "argv": [
+      "/home/harry/Desktop/instrument-cli/sdg2122/.venv/bin/sdg2122",
+      "--serial",
+      "SDG2XCAC2R0658",
+      "config"
+    ],
+    "returncode": 0,
+    "stdout": "{\n  \"channels\": {\n    \"C1\": {\n      \"burst\": {\n        \"STATE\": \"OFF\",\n        \"channel\": \"C1\",\n        \"command\": \"BTWV\",\n        \"raw\": \"C1:BTWV STATE,OFF\"\n      },\n      \"modulation\": {\n        \"STATE\": \"OFF\",\n        \"channel\": \"C1\",\n        \"command\": \"MDWV\",\n        \"raw\": \"C1:MDWV STATE,OFF\"\n      },\n      \"output\": {\n        \"LOAD\": \"HZ\",\n        \"PLRT\": \"NOR\",\n        \"STATE\": \"OFF\",\n        \"channel\": \"C1\",\n        \"command\": \"OUTP\",\n        \"raw\": \"C1:OUTP OFF,LOAD,HZ,PLRT,NOR\"\n      },\n      \"sweep\": {\n        \"STATE\": \"OFF\",\n        \"channel\": \"C1\",\n        \"command\": \"SWWV\",\n        \"raw\": \"C1:SWWV STATE,OFF\"\n      },\n      \"wave\": {\n        \"AMP\": \"2V\",\n        \"AMPVRMS\": \"0.707Vrms\",\n        \"FRQ\": \"1000HZ\",\n        \"HLEV\": \"1V\",\n        \"LLEV\": \"-1V\",\n        \"OFST\": \"0V\",\n        \"PERI\": \"0.001S\",\n        \"PHSE\": \"0\",\n        \"WVTP\": \"SINE\",\n        \"channel\": \"C1\",\n        \"command\": \"BSWV\",\n        \"raw\": \"C1:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0\"\n      }\n    },\n    \"C2\": {\n      \"burst\": {\n        \"STATE\": \"OFF\",\n        \"channel\": \"C2\",\n        \"command\": \"BTWV\",\n        \"raw\": \"C2:BTWV STATE,OFF\"\n      },\n      \"modulation\": {\n        \"STATE\": \"OFF\",\n        \"channel\": \"C2\",\n        \"command\": \"MDWV\",\n        \"raw\": \"C2:MDWV STATE,OFF\"\n      },\n      \"output\": {\n        \"LOAD\": \"HZ\",\n        \"PLRT\": \"NOR\",\n        \"STATE\": \"OFF\",\n        \"channel\": \"C2\",\n        \"command\": \"OUTP\",\n        \"raw\": \"C2:OUTP OFF,LOAD,HZ,PLRT,NOR\"\n      },\n      \"sweep\": {\n        \"STATE\": \"OFF\",\n        \"channel\": \"C2\",\n        \"command\": \"SWWV\",\n        \"raw\": \"C2:SWWV STATE,OFF\"\n      },\n      \"wave\": {\n        \"AMP\": \"2V\",\n        \"AMPVRMS\": \"0.707Vrms\",\n        \"FRQ\": \"1000HZ\",\n        \"HLEV\": \"1V\",\n        \"LLEV\": \"-1V\",\n        \"OFST\": \"0V\",\n        \"PERI\": \"0.001S\",\n        \"PHSE\": \"0\",\n        \"WVTP\": \"SINE\",\n        \"channel\": \"C2\",\n        \"command\": \"BSWV\",\n        \"raw\": \"C2:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0\"\n      }\n    }\n  },\n  \"clock\": {\n    \"SOURCE\": \"INT\",\n    \"command\": \"ROSC\",\n    \"raw\": \"ROSC INT\"\n  },\n  \"counter\": {\n    \"STATE\": \"OFF\",\n    \"command\": \"FCNT\",\n    \"raw\": \"FCNT STATE,OFF\"\n  },\n  \"identity\": \"Siglent Technologies,SDG2122X,SDG2XCAC2R0658,2.01.01.23R8\"\n}\n",
+    "stderr": "",
+    "data": {
+      "channels": {
+        "C1": {
+          "burst": {
+            "STATE": "OFF",
+            "channel": "C1",
+            "command": "BTWV",
+            "raw": "C1:BTWV STATE,OFF"
+          },
+          "modulation": {
+            "STATE": "OFF",
+            "channel": "C1",
+            "command": "MDWV",
+            "raw": "C1:MDWV STATE,OFF"
+          },
+          "output": {
+            "LOAD": "HZ",
+            "PLRT": "NOR",
+            "STATE": "OFF",
+            "channel": "C1",
+            "command": "OUTP",
+            "raw": "C1:OUTP OFF,LOAD,HZ,PLRT,NOR"
+          },
+          "sweep": {
+            "STATE": "OFF",
+            "channel": "C1",
+            "command": "SWWV",
+            "raw": "C1:SWWV STATE,OFF"
+          },
+          "wave": {
+            "AMP": "2V",
+            "AMPVRMS": "0.707Vrms",
+            "FRQ": "1000HZ",
+            "HLEV": "1V",
+            "LLEV": "-1V",
+            "OFST": "0V",
+            "PERI": "0.001S",
+            "PHSE": "0",
+            "WVTP": "SINE",
+            "channel": "C1",
+            "command": "BSWV",
+            "raw": "C1:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0"
+          }
+        },
+        "C2": {
+          "burst": {
+            "STATE": "OFF",
+            "channel": "C2",
+            "command": "BTWV",
+            "raw": "C2:BTWV STATE,OFF"
+          },
+          "modulation": {
+            "STATE": "OFF",
+            "channel": "C2",
+            "command": "MDWV",
+            "raw": "C2:MDWV STATE,OFF"
+          },
+          "output": {
+            "LOAD": "HZ",
+            "PLRT": "NOR",
+            "STATE": "OFF",
+            "channel": "C2",
+            "command": "OUTP",
+            "raw": "C2:OUTP OFF,LOAD,HZ,PLRT,NOR"
+          },
+          "sweep": {
+            "STATE": "OFF",
+            "channel": "C2",
+            "command": "SWWV",
+            "raw": "C2:SWWV STATE,OFF"
+          },
+          "wave": {
+            "AMP": "2V",
+            "AMPVRMS": "0.707Vrms",
+            "FRQ": "1000HZ",
+            "HLEV": "1V",
+            "LLEV": "-1V",
+            "OFST": "0V",
+            "PERI": "0.001S",
+            "PHSE": "0",
+            "WVTP": "SINE",
+            "channel": "C2",
+            "command": "BSWV",
+            "raw": "C2:BSWV WVTP,SINE,FRQ,1000HZ,PERI,0.001S,AMP,2V,AMPVRMS,0.707Vrms,OFST,0V,HLEV,1V,LLEV,-1V,PHSE,0"
+          }
+        }
+      },
+      "clock": {
+        "SOURCE": "INT",
+        "command": "ROSC",
+        "raw": "ROSC INT"
+      },
+      "counter": {
+        "STATE": "OFF",
+        "command": "FCNT",
+        "raw": "FCNT STATE,OFF"
+      },
+      "identity": "Siglent Technologies,SDG2122X,SDG2XCAC2R0658,2.01.01.23R8"
+    }
+  },
+  "scope_config": {
+    "argv": [
+      "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+      "--serial",
+      "SDS08A0XA08269",
+      "config"
+    ],
+    "returncode": 0,
+    "stdout": "{\n  \"identity\": \"Siglent Technologies,SDS824X HD,SDS08A0XA08269,4.8.12.1.1.6.5\",\n  \"acquisition\": {\n    \"mode\": \"YT\",\n    \"type\": \"NORMal\",\n    \"memory_depth\": \"10M\",\n    \"sample_rate\": \"5.00E+08\",\n    \"points\": \"2.50E+01\"\n  },\n  \"timebase\": {\n    \"scale\": \"5.00E-09\",\n    \"delay\": \"0.00E+00\"\n  },\n  \"channels\": {\n    \"C1\": {\n      \"switch\": \"ON\",\n      \"visible\": \"ON\",\n      \"coupling\": \"AC\",\n      \"impedance\": \"ONEMeg\",\n      \"probe\": \"1.00E+00\",\n      \"scale\": \"1.00E+00\",\n      \"offset\": \"0.00E+00\",\n      \"invert\": \"OFF\",\n      \"bandwidth_limit\": \"FULL\"\n    },\n    \"C2\": {\n      \"switch\": \"ON\",\n      \"visible\": \"ON\",\n      \"coupling\": \"AC\",\n      \"impedance\": \"ONEMeg\",\n      \"probe\": \"1.00E+00\",\n      \"scale\": \"1.00E-01\",\n      \"offset\": \"0.00E+00\",\n      \"invert\": \"OFF\",\n      \"bandwidth_limit\": \"FULL\"\n    },\n    \"C3\": {\n      \"switch\": \"OFF\",\n      \"visible\": \"ON\",\n      \"coupling\": \"DC\",\n      \"impedance\": \"ONEMeg\",\n      \"probe\": \"1.00E+00\",\n      \"scale\": \"1.00E+00\",\n      \"offset\": \"0.00E+00\",\n      \"invert\": \"OFF\",\n      \"bandwidth_limit\": \"FULL\"\n    },\n    \"C4\": {\n      \"switch\": \"ON\",\n      \"visible\": \"ON\",\n      \"coupling\": \"DC\",\n      \"impedance\": \"ONEMeg\",\n      \"probe\": \"1.00E+01\",\n      \"scale\": \"1.00E+00\",\n      \"offset\": \"0.00E+00\",\n      \"invert\": \"OFF\",\n      \"bandwidth_limit\": \"FULL\"\n    }\n  },\n  \"trigger\": {\n    \"status\": \"Auto\",\n    \"mode\": \"AUTO\",\n    \"type\": \"EDGE\"\n  }\n}\n",
+    "stderr": "",
+    "data": {
+      "identity": "Siglent Technologies,SDS824X HD,SDS08A0XA08269,4.8.12.1.1.6.5",
+      "acquisition": {
+        "mode": "YT",
+        "type": "NORMal",
+        "memory_depth": "10M",
+        "sample_rate": "5.00E+08",
+        "points": "2.50E+01"
+      },
+      "timebase": {
+        "scale": "5.00E-09",
+        "delay": "0.00E+00"
+      },
+      "channels": {
+        "C1": {
+          "switch": "ON",
+          "visible": "ON",
+          "coupling": "AC",
+          "impedance": "ONEMeg",
+          "probe": "1.00E+00",
+          "scale": "1.00E+00",
+          "offset": "0.00E+00",
+          "invert": "OFF",
+          "bandwidth_limit": "FULL"
+        },
+        "C2": {
+          "switch": "ON",
+          "visible": "ON",
+          "coupling": "AC",
+          "impedance": "ONEMeg",
+          "probe": "1.00E+00",
+          "scale": "1.00E-01",
+          "offset": "0.00E+00",
+          "invert": "OFF",
+          "bandwidth_limit": "FULL"
+        },
+        "C3": {
+          "switch": "OFF",
+          "visible": "ON",
+          "coupling": "DC",
+          "impedance": "ONEMeg",
+          "probe": "1.00E+00",
+          "scale": "1.00E+00",
+          "offset": "0.00E+00",
+          "invert": "OFF",
+          "bandwidth_limit": "FULL"
+        },
+        "C4": {
+          "switch": "ON",
+          "visible": "ON",
+          "coupling": "DC",
+          "impedance": "ONEMeg",
+          "probe": "1.00E+01",
+          "scale": "1.00E+00",
+          "offset": "0.00E+00",
+          "invert": "OFF",
+          "bandwidth_limit": "FULL"
+        }
+      },
+      "trigger": {
+        "status": "Auto",
+        "mode": "AUTO",
+        "type": "EDGE"
+      }
+    }
+  },
+  "scope_restore": [
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.impedance",
+        "ONEMeg",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.coupling",
+        "AC",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.scale",
+        "1.00E+00",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.offset",
+        "0.00E+00",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.bwlimit",
+        "FULL",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.probe",
+        "VALue",
+        "1.00E+00",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.switch",
+        "ON",
+        "--n",
+        "1"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.impedance",
+        "ONEMeg",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.coupling",
+        "AC",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.scale",
+        "1.00E-01",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.offset",
+        "0.00E+00",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.bwlimit",
+        "FULL",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.probe",
+        "VALue",
+        "1.00E+00",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "channel.n.switch",
+        "ON",
+        "--n",
+        "2"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "timebase.scale",
+        "5.00E-09"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "set",
+        "timebase.delay",
+        "0.00E+00"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/home/harry/Desktop/instrument-cli/sds824/.venv/bin/sds824",
+        "--serial",
+        "SDS08A0XA08269",
+        "action",
+        "trigger.run"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    }
+  ],
+  "finished": "2026-07-30T14:28:11.210408+08:00"
+}

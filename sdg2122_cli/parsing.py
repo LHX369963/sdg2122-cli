@@ -50,7 +50,7 @@ def parse_legacy_response(response: str) -> dict[str, str]:
     known_headers = (
         "NOISE_ADD", "VOLTSTAT", "VOLTPRT", "CURRPRT", "BSWV", "MDWV",
         "SWWV", "BTWV", "ARWV", "OUTP", "SYNC", "COUP", "ROSC", "FCNT",
-        "STL", "WVDT", "EQPHASE",
+        "STL", "WVDT", "EQPHASE", "MODE",
     )
     upper = text.upper()
     header = next((item for item in known_headers if upper.startswith(item)), None)
@@ -69,6 +69,12 @@ def parse_legacy_response(response: str) -> dict[str, str]:
         result["STATE"] = tokens.pop(0).upper()
     if result.get("command") == "ROSC" and tokens[0].upper() in {"INT", "EXT"}:
         result["SOURCE"] = tokens.pop(0).upper()
+    if result.get("command") == "MODE" and tokens[0].upper() in {
+        "PHASELOCKED", "PHASE-LOCKED", "INDEPENDENT",
+    }:
+        result["STATE"] = tokens.pop(0).upper().replace("-", "")
+    if not tokens:
+        return result
     # MDWV responses can concatenate the modulation type to the command header.
     first = tokens[0].upper()
     for mode in ("DSBAM", "PWM", "AM", "FM", "PM", "ASK", "FSK", "PSK"):

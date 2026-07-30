@@ -17,7 +17,9 @@ from .errors import ProtocolError, Sdg2122Error
 from .parsing import (
     normalize_state, parse_legacy_response, parse_quantity, response_value,
 )
-from .transport import LinuxUsbtmc, choose_device, discover_devices, reset_usb_device
+from .transport import (
+    LibusbUsbtmc, LinuxUsbtmc, choose_device, discover_devices, reset_usb_device,
+)
 
 SERIAL = "SDG2XCAC2R0658"
 DESTRUCTIVE_ACTIONS = {"ieee.reset"}
@@ -26,8 +28,10 @@ FREQUENCY_LIMITS = {
     "PULSE": 25e6, "ARB": 20e6,
 }
 SI_PREFIXES = {
-    "": 1.0, "K": 1e3, "M": 1e6, "G": 1e9,
-    "U": 1e-6, "N": 1e-9, "P": 1e-12,
+    "": 1.0,
+    "k": 1e3, "K": 1e3, "M": 1e6, "G": 1e9,
+    "m": 1e-3, "u": 1e-6, "U": 1e-6,
+    "n": 1e-9, "N": 1e-9, "p": 1e-12, "P": 1e-12,
 }
 
 
@@ -38,6 +42,10 @@ def _add_connection(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--command-delay", type=float, default=30.0, help="delay after commands in milliseconds")
     parser.add_argument("--clear-on-open", action="store_true", help="issue USBTMC CLEAR (off by default: tested firmware rejects it)")
     parser.add_argument("--no-eom", action="store_true", help="do not enable USBTMC EOM handling")
+    parser.add_argument(
+        "--backend", choices=("auto", "libusb", "kernel"), default="auto",
+        help="transport backend (auto selects libusb for the tested SDG2122X firmware)",
+    )
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -145,7 +153,10 @@ def _build_parser() -> argparse.ArgumentParser:
     bstate.add_argument("--enable", action="store_true")
     bstate.add_argument("--disable", action="store_true")
 
-    phase = sub.add_parser("phase-align", help="align both output channel phases")
+    phase = sub.add_parser(
+        "phase-align",
+        help="equalize the live phases of both outputs",
+    )
     phase.add_argument("--yes", action="store_true", help="confirm immediate phase change")
 
     counter = sub.add_parser("counter", help="configure or read the frequency counter")
@@ -173,13 +184,23 @@ def _build_parser() -> argparse.ArgumentParser:
     aupload.add_argument("--phase", default="0")
     aupload.add_argument("--select", action="store_true")
     aupload.add_argument("--yes", action="store_true", help="confirm nonvolatile waveform upload")
+    aupload.add_argument(
+        "--experimental-usb-upload", action="store_true",
+        help="acknowledge that firmware 2.01.01.23R8 can wedge its USB endpoint",
+    )
     return parser
 
 
 @contextmanager
 def _session(args):
     device = choose_device(args.device, args.serial)
-    with LinuxUsbtmc(
+    backend = args.backend
+    transport = (
+        LibusbUsbtmc
+        if backend == "libusb" or (backend == "auto" and device.product_id == "ee38")
+        else LinuxUsbtmc
+    )
+    with transport(
         device,
         timeout_ms=args.timeout,
         command_delay_ms=args.command_delay,
@@ -204,6 +225,7 @@ def _query_snapshot(instrument: LinuxUsbtmc) -> dict:
             "burst": parse_legacy_response(instrument.query_text(f"C{channel}:BTWV?")),
         }
     snapshot["clock"] = parse_legacy_response(instrument.query_text("ROSC?"))
+    snapshot["phase_mode"] = parse_legacy_response(instrument.query_text("MODE?"))
     snapshot["counter"] = parse_legacy_response(instrument.query_text("FCNT?"))
     return snapshot
 
@@ -220,13 +242,35 @@ def _equivalent(expected: str, actual: str) -> bool:
 
 def _base_quantity(text: str) -> float:
     q = parse_quantity(text)
-    unit = q.unit.upper()
+    unit = q.unit
+    unit_upper = unit.upper()
     aliases = ("VRMS", "VPP", "V", "HZ", "S", "%", "OHM", "DBM", "PPM")
-    suffix = next((item for item in aliases if unit.endswith(item)), "")
+    suffix = next((item for item in aliases if unit_upper.endswith(item)), "")
     prefix = unit[:-len(suffix)] if suffix else unit
     if prefix not in SI_PREFIXES:
         raise ProtocolError(f"unsupported SI prefix/unit in {text!r}")
     return q.value * SI_PREFIXES[prefix]
+
+
+def _canonical_value(spec, value: str) -> str:
+    """Render quantities as base-unit NR3 values.
+
+    The tested firmware silently interpreted mixed-case suffixes such as
+    ``1kHz`` as ``1 Hz``. Catalog enums and nonnumeric values are preserved;
+    numeric quantities are sent without a suffix so the programming guide's
+    documented default unit applies.
+    """
+    if spec.choices:
+        return value
+    try:
+        number = _base_quantity(value)
+    except ProtocolError:
+        return value
+    if not math.isfinite(number):
+        raise ProtocolError(f"{spec.name} requires a finite numeric value")
+    if number == 0:
+        number = 0.0
+    return f"{number:.15g}"
 
 
 def _extract_spec_value(spec, response: str) -> str:
@@ -252,7 +296,8 @@ def _extract_spec_value(spec, response: str) -> str:
 
 def _set_verified(instrument: LinuxUsbtmc, name: str, value: str, channel: int | None) -> dict:
     spec = get_command(name)
-    rendered = render_write(spec, value, channel)
+    canonical = _canonical_value(spec, value)
+    rendered = render_write(spec, canonical, channel)
     instrument.write(rendered)
     response = instrument.query_text(render_query(spec, channel))
     actual = _extract_spec_value(spec, response)
@@ -260,7 +305,10 @@ def _set_verified(instrument: LinuxUsbtmc, name: str, value: str, channel: int |
         raise ProtocolError(
             f"{name} readback mismatch: requested {value!r}, got {actual!r}; response={response!r}"
         )
-    return {"command": rendered, "requested": value, "actual": actual, "response": response}
+    return {
+        "command": rendered, "requested": value, "canonical": canonical,
+        "actual": actual, "response": response,
+    }
 
 
 def _validate_output(args) -> None:
@@ -372,26 +420,60 @@ def _set_many(instrument, channel: int | None, pairs: Sequence[tuple[str, str | 
     ]
 
 
+def _configure_mode_muted(
+    instrument, channel: int, state_name: str, configure,
+) -> list[dict]:
+    """Configure a live mode without exposing transitional parameters."""
+    output = parse_legacy_response(instrument.query_text(f"C{channel}:OUTP?"))
+    was_enabled = output.get("STATE") == "ON"
+    changes: list[dict] = []
+    if was_enabled:
+        changes.append(_set_verified(
+            instrument, "output.state", "OFF", channel,
+        ))
+    try:
+        changes.extend(configure())
+    except Exception:
+        try:
+            _set_verified(instrument, state_name, "OFF", channel)
+        except Exception:
+            pass
+        # Deliberately leave the output muted after any partial configuration.
+        raise
+    if was_enabled:
+        changes.append(_set_verified(
+            instrument, "output.state", "ON", channel,
+        ))
+    return changes
+
+
 def _run_modulation(instrument, args) -> dict:
     channel, mode = args.channel, args.type.upper()
     if args.disable:
         changes = [_set_verified(instrument, "modulation.state", "OFF", channel)]
     else:
-        # The guide requires modulation to be active before accessing its
-        # type-specific fields.
-        instrument.write(f"C{channel}:MDWV {mode}")
-        changes = [{"command": f"C{channel}:MDWV {mode}"}]
-        changes.append(_set_verified(instrument, "modulation.state", "ON", channel))
-        changes.extend(_set_many(instrument, channel, [
-            (f"modulation.{mode.lower()}.source", args.source),
-            (f"modulation.{mode.lower()}.shape", args.shape),
-            (f"modulation.{mode.lower()}.frequency", args.frequency),
-            ("modulation.am.depth" if mode == "AM" else
-             "modulation.fm.deviation" if mode == "FM" else
-             "modulation.pm.deviation" if mode == "PM" else
-             "modulation.pwm.deviation" if mode == "PWM" else None, args.depth or args.deviation),
-            ("modulation.fsk.hop_frequency" if mode == "FSK" else None, args.hop_frequency),
-        ]))
+        def configure():
+            # The guide requires modulation to be active before accessing its
+            # type-specific fields.
+            instrument.write(f"C{channel}:MDWV {mode}")
+            configured = [{"command": f"C{channel}:MDWV {mode}"}]
+            configured.append(_set_verified(
+                instrument, "modulation.state", "ON", channel,
+            ))
+            configured.extend(_set_many(instrument, channel, [
+                (f"modulation.{mode.lower()}.source", args.source),
+                (f"modulation.{mode.lower()}.shape", args.shape),
+                (f"modulation.{mode.lower()}.frequency", args.frequency),
+                ("modulation.am.depth" if mode == "AM" else
+                 "modulation.fm.deviation" if mode == "FM" else
+                 "modulation.pm.deviation" if mode == "PM" else
+                 "modulation.pwm.deviation" if mode == "PWM" else None, args.depth or args.deviation),
+                ("modulation.fsk.hop_frequency" if mode == "FSK" else None, args.hop_frequency),
+            ]))
+            return configured
+        changes = _configure_mode_muted(
+            instrument, channel, "modulation.state", configure,
+        )
     return {"channel": channel, "type": mode, "changes": changes,
             "readback": parse_legacy_response(instrument.query_text(f"C{channel}:MDWV?"))}
 
@@ -403,18 +485,43 @@ def _run_sweep(instrument, args) -> dict:
         ("sweep.direction", args.direction), ("sweep.trigger_source", args.trigger_source),
         ("sweep.steps", args.steps),
     ]
-    changes = _set_many(instrument, args.channel, pairs)
-    changes.append(_set_verified(instrument, "sweep.state", "ON" if args.enable else "OFF", args.channel))
+    if args.disable:
+        changes = [_set_verified(
+            instrument, "sweep.state", "OFF", args.channel,
+        )]
+    else:
+        def configure():
+            configured = [_set_verified(
+                instrument, "sweep.state", "ON", args.channel,
+            )]
+            configured.extend(_set_many(instrument, args.channel, pairs))
+            return configured
+        changes = _configure_mode_muted(
+            instrument, args.channel, "sweep.state", configure,
+        )
     return {"changes": changes, "readback": parse_legacy_response(instrument.query_text(f"C{args.channel}:SWWV?"))}
 
 
 def _run_burst(instrument, args) -> dict:
-    changes = _set_many(instrument, args.channel, [
+    pairs = [
         ("burst.mode", args.mode), ("burst.cycles", args.cycles),
         ("burst.period", args.period), ("burst.start_phase", args.start_phase),
         ("burst.delay", args.delay), ("burst.trigger_source", args.trigger_source),
-    ])
-    changes.append(_set_verified(instrument, "burst.state", "ON" if args.enable else "OFF", args.channel))
+    ]
+    if args.disable:
+        changes = [_set_verified(
+            instrument, "burst.state", "OFF", args.channel,
+        )]
+    else:
+        def configure():
+            configured = [_set_verified(
+                instrument, "burst.state", "ON", args.channel,
+            )]
+            configured.extend(_set_many(instrument, args.channel, pairs))
+            return configured
+        changes = _configure_mode_muted(
+            instrument, args.channel, "burst.state", configure,
+        )
     return {"changes": changes, "readback": parse_legacy_response(instrument.query_text(f"C{args.channel}:BTWV?"))}
 
 
@@ -437,15 +544,39 @@ def _load_samples(path: Path) -> list[float]:
     return values
 
 
+def _built_in_arb_index(response: str, requested: str) -> str | None:
+    """Resolve a case-insensitive built-in waveform name from an STL reply."""
+    for index, name in re.findall(
+        r"(?:^|,)\s*M(\d+)\s*,\s*([^,]+)", response.removeprefix("STL"),
+    ):
+        if name.strip().casefold() == requested.strip().casefold():
+            return index
+    return None
+
+
 def _run_arb(instrument, args):
     if args.arb_command == "list":
         command = "STL? USER" if args.user else "STL? BUILDIN"
         return {"command": command, "response": instrument.query_text(command, max_bytes=16 * 1024 * 1024)}
     if args.arb_command == "select":
-        key = "arb.index" if args.name.isdigit() else "arb.name"
-        return _set_verified(instrument, key, args.name, args.channel)
+        if args.name.isdigit():
+            return _set_verified(instrument, "arb.index", args.name, args.channel)
+        catalog = instrument.query_text("STL? BUILDIN", max_bytes=16 * 1024 * 1024)
+        index = _built_in_arb_index(catalog, args.name)
+        if index is not None:
+            result = _set_verified(instrument, "arb.index", index, args.channel)
+            result["name"] = args.name
+            result["built_in"] = True
+            return result
+        return _set_verified(instrument, "arb.name", args.name, args.channel)
     if not args.yes:
         raise ProtocolError("arb upload writes instrument storage; rerun with --yes")
+    if not args.experimental_usb_upload:
+        raise ProtocolError(
+            "user-wave upload is not accepted on firmware 2.01.01.23R8 because "
+            "the tested command wedged its USB endpoint; rerun only for "
+            "diagnosis with --experimental-usb-upload"
+        )
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,32}", args.name):
         raise ProtocolError("waveform name must contain 1..32 safe ASCII filename characters")
     samples = _load_samples(args.file)
@@ -455,7 +586,7 @@ def _run_arb(instrument, args):
     for key, value in (("FREQ", args.frequency), ("AMPL", args.amplitude),
                        ("OFST", args.offset), ("PHASE", args.phase)):
         if value is not None:
-            fields.append(f"{key},{value}")
+            fields.append(f"{key},{_base_quantity(value):.15g}")
     fields.append(f"WAVEDATA,b'0x{payload}'")
     command = f"C{args.channel}:WVDT " + ",".join(fields)
     instrument.write(command)
@@ -508,10 +639,17 @@ def run(args) -> int:
         return 0
     if args.command == "recover":
         device = choose_device(args.device, args.serial)
+        transport = (
+            LibusbUsbtmc
+            if args.backend == "libusb" or (
+                args.backend == "auto" and device.product_id == "ee38"
+            )
+            else LinuxUsbtmc
+        )
         probes = []
         for attempt in range(1, args.attempts + 1):
             try:
-                with LinuxUsbtmc(
+                with transport(
                     device, timeout_ms=args.timeout,
                     command_delay_ms=args.command_delay,
                     clear_on_open=False, eom_enable=not args.no_eom,
@@ -527,7 +665,7 @@ def run(args) -> int:
         import time
         time.sleep(2)
         device = choose_device(args.device, args.serial)
-        with LinuxUsbtmc(
+        with transport(
             device, timeout_ms=args.timeout, command_delay_ms=args.command_delay,
             clear_on_open=False, eom_enable=not args.no_eom,
         ) as instrument:
@@ -551,7 +689,11 @@ def run(args) -> int:
                 print(value)
         elif args.command == "set":
             result = _set_verified(instrument, args.name, args.value, args.channel) if not args.no_verify else {
-                "command": render_write(get_command(args.name), args.value, args.channel),
+                "command": render_write(
+                    get_command(args.name),
+                    _canonical_value(get_command(args.name), args.value),
+                    args.channel,
+                ),
                 "verified": False,
             }
             if args.no_verify:
@@ -592,7 +734,10 @@ def run(args) -> int:
             _json(_run_burst(instrument, args))
         elif args.command == "phase-align":
             if not args.yes:
-                raise ProtocolError("phase-align changes both channels immediately; rerun with --yes")
+                raise ProtocolError(
+                    "phase-align reconfigures both live channels immediately; "
+                    "rerun with --yes"
+                )
             instrument.write("EQPHASE")
             _json({"command": "EQPHASE"})
         elif args.command == "counter":

@@ -87,6 +87,55 @@ def test_output_frequency_uses_current_waveform_type():
         cli._run_output(fake, args)
 
 
+def test_live_mode_configuration_mutes_and_restores_output(monkeypatch):
+    events = []
+    fake = type("Instrument", (), {
+        "query_text": lambda self, command: "C1:OUTP ON,LOAD,HZ,PLRT,NOR",
+    })()
+
+    def verified(instrument, name, value, channel):
+        events.append((name, value, channel))
+        return {"name": name, "value": value}
+
+    monkeypatch.setattr(cli, "_set_verified", verified)
+
+    def configure():
+        events.append(("configure",))
+        return [{"name": "configured"}]
+
+    result = cli._configure_mode_muted(
+        fake, 1, "sweep.state", configure,
+    )
+    assert events == [
+        ("output.state", "OFF", 1),
+        ("configure",),
+        ("output.state", "ON", 1),
+    ]
+    assert len(result) == 3
+
+
+def test_failed_live_mode_configuration_stays_muted(monkeypatch):
+    events = []
+    fake = type("Instrument", (), {
+        "query_text": lambda self, command: "C1:OUTP ON,LOAD,HZ,PLRT,NOR",
+    })()
+
+    def verified(instrument, name, value, channel):
+        events.append((name, value, channel))
+        return {"name": name, "value": value}
+
+    monkeypatch.setattr(cli, "_set_verified", verified)
+    with pytest.raises(RuntimeError, match="configure"):
+        cli._configure_mode_muted(
+            fake, 1, "burst.state",
+            lambda: (_ for _ in ()).throw(RuntimeError("configure")),
+        )
+    assert events == [
+        ("output.state", "OFF", 1),
+        ("burst.state", "OFF", 1),
+    ]
+
+
 def test_arb_sample_loader(tmp_path):
     path = tmp_path / "samples.csv"
     path.write_text("-1, -.5, 0, .5, 1, .5, 0, -.5\n")
@@ -94,3 +143,38 @@ def test_arb_sample_loader(tmp_path):
     path.write_text("0 0 0 0 0 0 0 2\n")
     with pytest.raises(ProtocolError):
         cli._load_samples(path)
+
+
+def test_built_in_arb_name_resolution():
+    response = "STL M0, StairUp, M24, Cardiac, M25, Quake"
+    assert cli._built_in_arb_index(response, "cardiac") == "24"
+    assert cli._built_in_arb_index(response, "missing") is None
+
+
+def test_user_arb_upload_requires_explicit_experimental_gate(tmp_path):
+    samples = tmp_path / "samples.csv"
+    samples.write_text("-1,-.5,0,.5,1,.5,0,-.5\n")
+    args = cli._build_parser().parse_args([
+        "arb", "upload", str(samples), "--name", "TEST", "--channel", "1",
+        "--yes",
+    ])
+    with pytest.raises(ProtocolError, match="not accepted"):
+        cli._run_arb(object(), args)
+
+
+@pytest.mark.parametrize("source, expected", [
+    ("1kHz", 1000.0),
+    ("2MHz", 2_000_000.0),
+    ("10ms", 0.01),
+    ("50us", 50e-6),
+    ("20mV", 0.02),
+])
+def test_case_sensitive_si_quantities(source, expected):
+    assert cli._base_quantity(source) == pytest.approx(expected)
+
+
+def test_catalog_quantities_are_canonicalized_to_base_units():
+    assert cli._canonical_value(cli.get_command("wave.frequency"), "1kHz") == "1000"
+    assert cli._canonical_value(cli.get_command("burst.period"), "10ms") == "0.01"
+    assert cli._canonical_value(cli.get_command("wave.amplitude"), "2Vpp") == "2"
+    assert cli._canonical_value(cli.get_command("wave.type"), "sine") == "sine"

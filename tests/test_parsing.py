@@ -43,6 +43,12 @@ def test_parse_reference_clock_source():
     assert parsed["10MOUT"] == "OFF"
 
 
+def test_parse_phase_mode_hyphenated_firmware_response():
+    parsed = parse_legacy_response("MODE PHASE-LOCKED")
+    assert parsed["command"] == "MODE"
+    assert parsed["STATE"] == "PHASELOCKED"
+
+
 @pytest.mark.parametrize("source, expected", [
     ("on", "ON"), ("false", "OFF"), ("1", "ON"), ("0", "OFF"),
 ])

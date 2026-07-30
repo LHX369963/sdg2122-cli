@@ -7,7 +7,7 @@ repeatable bench automation rather than ad-hoc SCPI strings.
 The connected implementation target is:
 
 ```text
-Siglent Technologies,SDG2122X,SDG2XCAC2R0658,2.01.01
+Siglent Technologies,SDG2122X,SDG2XCAC2R0658,2.01.01.23R8
 USB f4ec:ee38
 ```
 
@@ -16,7 +16,7 @@ USB f4ec:ee38
 - Automatic SDG2122X discovery by USB identity or serial
 - `list`, `info`, `config`, `recover`, `commands`, `get`, `set`, `action`,
   `raw`, and `batch` workflows
-- 108 typed catalog entries spanning output, basic waves, modulation, sweep,
+- 115 typed catalog entries spanning output, basic waves, modulation, sweep,
   burst, arbitrary waves, phase alignment, clock, counter, coupling, and
   protection
 - High-level `output`, `modulate`, `sweep-config`, `burst-config`,
@@ -30,7 +30,8 @@ out of scope.
 
 ## Install
 
-Linux, Python 3.10 or newer, and the kernel `usbtmc` driver are required.
+Linux, Python 3.10 or newer, PyUSB/libusb, and the kernel `usbtmc` driver used
+for discovery are required. PyUSB is installed automatically by the package.
 
 ```bash
 git clone https://github.com/LHX369963/sdg2122-cli.git
@@ -135,25 +136,36 @@ the previous mode before enabling another.
 ### Phase, counter, and arbitrary waves
 
 ```bash
+# Establish equal phase, then hold a 30 degree CH2-minus-CH1 deviation.
+sdg2122 set phase.mode PHASELOCKED
 sdg2122 phase-align --yes
+sdg2122 set coupling.phase ON
+sdg2122 set coupling.phase_deviation 30
+sdg2122 set coupling.phase OFF
+
 sdg2122 counter --enable --coupling AC --hfr OFF
 sdg2122 counter
 
 sdg2122 arb list
 sdg2122 arb list --user
 sdg2122 arb select Cardiac --channel 1
-sdg2122 arb upload samples.csv --name TEST_WAVE --channel 1 \
-  --frequency 1kHz --amplitude 2Vpp --offset 0V --select --yes
 ```
 
-Upload input is text or CSV with 8 to 8,000,000 normalized samples in `[-1,1]`.
-Uploads require `--yes` because they modify waveform storage.
+Built-in arbitrary-wave selection is physically validated. User-wave USB
+upload is **not accepted** on the tested 2.01.01.23R8 firmware: even a documented
+8-sample command wedged the USB endpoint until a physical power cycle. The
+diagnostic upload path therefore requires both `--yes` and
+`--experimental-usb-upload`; do not use it in normal automation.
 
 ## Recovery and diagnostics
 
-This unit rejects the USBTMC class `CLEAR` request on its present firmware;
-therefore normal sessions intentionally do not clear on open. `--clear-on-open`
-exists only for protocol diagnosis.
+This unit rejects the USBTMC class `CLEAR` request and returns legacy-query
+responses with stale USBTMC bTags. The Linux kernel correctly discards those
+frames. `--backend auto` therefore selects the PyUSB/libusb backend for
+`f4ec:ee38`; it validates the frame, tolerates only the observed stale-tag and
+four-zero-byte defects, and repeats idempotent queries to drain the delayed
+response pipeline. `--backend kernel` and `--clear-on-open` exist for diagnosis,
+not routine use.
 
 ```bash
 sdg2122 recover
@@ -161,8 +173,9 @@ sdg2122 recover --usb-reset
 ```
 
 The second form resets only the USB device after repeated failed `*IDN?`
-probes. It does not reset generator settings. Use `raw` only when a task has no
-typed command:
+probes. It does not reset generator settings, and it cannot recover the
+user-wave-upload firmware wedge. Use `raw` only when a task has no typed
+command:
 
 ```bash
 sdg2122 raw 'C1:BSWV?' --read
@@ -185,6 +198,7 @@ Run one connected group at a time and inspect its report before continuing.
 The runner restores the scope settings it changed, then leaves both generator
 channels in a deterministic safe baseline: sine, 1 kHz, 2 Vpp, 0 V offset,
 0° phase, `HZ` load, output off, with modulation/sweep/burst disabled.
+Phase coupling is disabled and phase-locked mode is restored.
 Connected reports are written under `validation/`; see
 [`docs/validation.md`](docs/validation.md) for evidence and limitations.
 

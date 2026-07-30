@@ -104,6 +104,14 @@ def restore_scope(snapshot: dict, report: dict) -> None:
 def cleanup_generator(report: dict) -> None:
     """Leave a deterministic safe baseline, never an energized historical state."""
     errors = []
+    for args in (
+        ("set", "coupling.phase", "OFF"),
+        ("set", "phase.mode", "PHASELOCKED"),
+    ):
+        try:
+            report["cleanup"].append(sdg(*args))
+        except Exception as exc:
+            errors.append(str(exc))
     for channel in (1, 2):
         for args in (
             ("set", "output.state", "OFF", "--channel", str(channel)),
@@ -143,7 +151,7 @@ def prepare_scope(report: dict, *, scale: str = "0.5", timebase: str = "0.0002")
             "set", "channel.n.coupling", "DC", "--n", str(channel),
         ))
         report["steps"].append(sds(
-            "set", "channel.n.bwlimit", "OFF", "--n", str(channel),
+            "set", "channel.n.bwlimit", "FULL", "--n", str(channel),
         ))
         report["steps"].append(sds(
             "set", "channel.n.scale", scale, "--n", str(channel),
@@ -292,11 +300,37 @@ def _phasor(path: Path, frequency: float) -> complex:
             samples.append((float(row["time_seconds"]), float(row["volts"])))
     if len(samples) < 100:
         raise RuntimeError(f"{path} has too few samples")
-    mean = sum(value for _, value in samples) / len(samples)
-    return sum(
-        (value - mean) * cmath.exp(-2j * math.pi * frequency * instant)
+    # Least-squares fit y = a*cos(wt) + b*sin(wt) + dc. A raw DFT over a
+    # non-integer number of periods biases phase through spectral leakage.
+    rows = [
+        (math.cos(2 * math.pi * frequency * instant),
+         math.sin(2 * math.pi * frequency * instant), 1.0, value)
         for instant, value in samples
-    )
+    ]
+    matrix = [[0.0] * 4 for _ in range(3)]
+    for cosine, sine, dc, value in rows:
+        basis = (cosine, sine, dc)
+        for i in range(3):
+            for j in range(3):
+                matrix[i][j] += basis[i] * basis[j]
+            matrix[i][3] += basis[i] * value
+    for column in range(3):
+        pivot = max(range(column, 3), key=lambda row: abs(matrix[row][column]))
+        matrix[column], matrix[pivot] = matrix[pivot], matrix[column]
+        divisor = matrix[column][column]
+        if abs(divisor) < 1e-12:
+            raise RuntimeError(f"{path} phase fit is singular")
+        matrix[column] = [value / divisor for value in matrix[column]]
+        for row in range(3):
+            if row == column:
+                continue
+            factor = matrix[row][column]
+            matrix[row] = [
+                matrix[row][item] - factor * matrix[column][item]
+                for item in range(4)
+            ]
+    cosine_coefficient, sine_coefficient = matrix[0][3], matrix[1][3]
+    return complex(cosine_coefficient, -sine_coefficient)
 
 
 def _phase_difference(c1: Path, c2: Path, frequency: float) -> float:
@@ -306,12 +340,17 @@ def _phase_difference(c1: Path, c2: Path, frequency: float) -> float:
 
 def phase(report: dict) -> None:
     prepare_scope(report, timebase="0.0002")
+    report["steps"].append(sdg("set", "phase.mode", "PHASELOCKED"))
+    report["steps"].append(sdg("set", "coupling.phase", "OFF"))
     report["steps"].append(sdg(*basic_output(1, "sine", phase="0")))
+    report["steps"].append(sdg(*basic_output(2, "sine", phase="0")))
+    report["steps"].append(sdg("phase-align", "--yes"))
+    report["steps"].append(sdg("set", "coupling.phase", "ON"))
+    report["steps"].append(sdg("set", "coupling.phase_deviation", "0"))
     for requested in (0, 30, 90, 180):
-        report["steps"].append(sdg(*basic_output(
-            2, "sine", phase=str(requested),
-        )))
-        report["steps"].append(sdg("phase-align", "--yes"))
+        report["steps"].append(sdg(
+            "set", "coupling.phase_deviation", str(requested),
+        ))
         time.sleep(0.3)
         report["steps"].append(sds("action", "trigger.stop"))
         paths = [
@@ -322,7 +361,7 @@ def phase(report: dict) -> None:
             for channel, path in enumerate(paths, 1):
                 report["steps"].append(sds(
                     "waveform", str(path), "--source", f"C{channel}",
-                    "--points", "8192", "--width", "WORD",
+                    "--points", "8192", "--interval", "100", "--width", "WORD",
                 ))
         finally:
             report["steps"].append(sds("action", "trigger.run"))
@@ -334,10 +373,17 @@ def phase(report: dict) -> None:
             "error_degrees": error,
             "waveforms": [str(path) for path in paths],
         })
+        if abs(error) > 3.0:
+            raise RuntimeError(
+                f"relative phase {requested} deg measured {measured:.3f} deg "
+                f"(error {error:.3f} deg; limit 3 deg)"
+            )
 
 
 def arb(report: dict) -> None:
-    prepare_scope(report)
+    # Two 100 Hz periods must fit on screen so transient built-in waves are
+    # not under-reported from a narrow random acquisition window.
+    prepare_scope(report, timebase="0.002")
     for channel in (1, 2):
         report["steps"].append(sdg(
             "arb", "select", "Cardiac", "--channel", str(channel),

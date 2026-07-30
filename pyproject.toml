@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sdg2122-cli"
-version = "0.1.0"
-description = "Dependency-free Linux USBTMC CLI for the SIGLENT SDG2122X"
+version = "0.2.0"
+description = "Guarded Linux USBTMC CLI for the SIGLENT SDG2122X"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 authors = [{name = "LHX369963"}]
-dependencies = []
+dependencies = ["pyusb>=1.2.1"]
 
 [project.optional-dependencies]
 test = ["pytest>=8"]

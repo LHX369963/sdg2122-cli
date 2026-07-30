@@ -3,6 +3,7 @@ from __future__ import annotations
 import array
 import fcntl
 import os
+import struct
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -217,6 +218,351 @@ class LinuxUsbtmc:
                 time.sleep(retry_delay_ms / 1000)
         raise TransportError(
             f"query {command!r} failed after {retries + 1} attempt(s): {last}"
+        )
+
+    def query_text(self, command: str, **kwargs) -> str:
+        data = self.query(command, **kwargs)
+        try:
+            return data.decode("ascii").strip()
+        except UnicodeDecodeError as exc:
+            raise TransportError("instrument returned binary data to a text query") from exc
+
+
+class LibusbUsbtmc:
+    """USBTMC bulk transport for the SDG2122X firmware's broken response tags.
+
+    Firmware 2.01.01 returns legacy-command data with the previous Bulk-IN
+    request's bTag. The Linux kernel correctly rejects that response. This
+    backend validates the response frame itself, deliberately ignores only the
+    request/response tag mismatch, and repeats each idempotent query so the
+    second reply belongs to the requested command rather than a queued prior
+    query.
+    """
+
+    BULK_OUT = 0x01
+    BULK_IN = 0x81
+    INTERFACE = 0
+
+    def __init__(
+        self,
+        device: DeviceInfo,
+        *,
+        timeout_ms: int = 10000,
+        command_delay_ms: float = 30.0,
+        clear_on_open: bool = False,
+        eom_enable: bool = True,
+    ) -> None:
+        if timeout_ms <= 0:
+            raise TransportError("timeout must be positive")
+        if command_delay_ms < 0:
+            raise TransportError("command delay cannot be negative")
+        self.device = device
+        self.timeout_ms = timeout_ms
+        self.command_delay_ms = command_delay_ms
+        self.clear_on_open = clear_on_open
+        self.eom_enable = eom_enable
+        self._usb = None
+        self._usb_util = None
+        self._claimed = False
+        self._detached = False
+        self._tag = 1
+        self._synchronized = False
+
+    def __enter__(self) -> "LibusbUsbtmc":
+        try:
+            import usb.core
+            import usb.util
+        except ImportError as exc:
+            raise TransportError(
+                "libusb backend requires PyUSB; reinstall the sdg2122-cli package"
+            ) from exc
+        candidates = usb.core.find(
+            find_all=True,
+            idVendor=int(self.device.vendor_id, 16),
+            idProduct=int(self.device.product_id, 16),
+        )
+        selected = None
+        try:
+            for candidate in candidates or ():
+                serial = usb.util.get_string(candidate, candidate.iSerialNumber) or ""
+                if not self.device.serial or serial == self.device.serial:
+                    selected = candidate
+                    break
+        except Exception as exc:
+            raise TransportError(f"cannot inspect SDG2122X USB descriptors: {exc}") from exc
+        if selected is None:
+            raise TransportError(
+                f"no libusb SDG2122X found with serial {self.device.serial!r}"
+            )
+        self._usb = selected
+        self._usb_util = usb.util
+        try:
+            if selected.is_kernel_driver_active(self.INTERFACE):
+                selected.detach_kernel_driver(self.INTERFACE)
+                self._detached = True
+            usb.util.claim_interface(selected, self.INTERFACE)
+            self._claimed = True
+            if self.clear_on_open:
+                self.clear()
+        except Exception as exc:
+            self.close()
+            raise TransportError(f"cannot claim SDG2122X through libusb: {exc}") from exc
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.close()
+
+    def close(self) -> None:
+        device, util = self._usb, self._usb_util
+        if device is not None and util is not None:
+            if self._claimed:
+                try:
+                    util.release_interface(device, self.INTERFACE)
+                except Exception:
+                    pass
+            if self._detached:
+                try:
+                    device.attach_kernel_driver(self.INTERFACE)
+                except Exception:
+                    pass
+            try:
+                util.dispose_resources(device)
+            except Exception:
+                pass
+        self._usb = None
+        self._usb_util = None
+        self._claimed = False
+        self._detached = False
+        self._synchronized = False
+
+    @property
+    def usb(self):
+        if self._usb is None:
+            raise TransportError("libusb session is not open")
+        return self._usb
+
+    def _next_tag(self) -> int:
+        tag = self._tag
+        self._tag = self._tag % 255 + 1
+        return tag
+
+    @staticmethod
+    def _pad(payload: bytes) -> bytes:
+        return payload + b"\x00" * (-len(payload) % 4)
+
+    @staticmethod
+    def _out_frame(payload: bytes, tag: int, *, eom: bool = True) -> bytes:
+        header = struct.pack(
+            "<BBBBIBBBB", 1, tag, 255 - tag, 0,
+            len(payload), int(eom), 0, 0, 0,
+        )
+        return LibusbUsbtmc._pad(header + payload)
+
+    @staticmethod
+    def _request_frame(tag: int, max_bytes: int) -> bytes:
+        return struct.pack(
+            "<BBBBIBBBB", 2, tag, 255 - tag, 0,
+            max_bytes, 0, 0, 0, 0,
+        )
+
+    @staticmethod
+    def _parse_first_packet(packet: bytes) -> tuple[int, int, int]:
+        if len(packet) < 12:
+            raise TransportError(
+                f"USBTMC response header is truncated ({len(packet)} bytes: "
+                f"{packet.hex()})"
+            )
+        msg_id, tag, inverse, reserved, size, attributes, _, zero1, zero2 = (
+            struct.unpack("<BBBBIBBBB", packet[:12])
+        )
+        if msg_id != 2:
+            raise TransportError(f"unexpected USBTMC response message id {msg_id}")
+        if inverse != 255 - tag:
+            raise TransportError("USBTMC response has an invalid inverse bTag")
+        if reserved or zero1 or zero2:
+            raise TransportError("USBTMC response uses nonzero reserved fields")
+        if not attributes & 1:
+            raise TransportError("USBTMC response does not mark end-of-message")
+        return tag, size, (12 + size + 3) // 4 * 4
+
+    def _bulk_write(self, payload: bytes) -> int:
+        try:
+            written = int(self.usb.write(
+                self.BULK_OUT, payload, timeout=self.timeout_ms,
+            ))
+        except Exception as exc:
+            raise TransportError(f"libusb bulk write failed: {exc}") from exc
+        if written != len(payload):
+            raise TransportError(
+                f"short libusb write ({written}/{len(payload)} bytes)"
+            )
+        return written
+
+    def _read_message(self, max_bytes: int) -> bytes:
+        try:
+            first = b""
+            for _ in range(8):
+                first = bytes(self.usb.read(
+                    self.BULK_IN, min(max_bytes + 12, 1024 * 1024),
+                    timeout=self.timeout_ms,
+                ))
+                # Firmware 2.01.01 emits a four-byte all-zero packet while
+                # applying some coupling parameters. It is not a USBTMC
+                # response frame; the real response follows on the endpoint.
+                if len(first) <= 4 and not any(first):
+                    continue
+                break
+            _, size, padded = self._parse_first_packet(first)
+            if size > max_bytes:
+                raise TransportError(
+                    f"USBTMC response declares {size} bytes, limit is {max_bytes}"
+                )
+            data = bytearray(first)
+            while len(data) < padded:
+                data.extend(bytes(self.usb.read(
+                    self.BULK_IN, min(padded - len(data), 1024 * 1024),
+                    timeout=self.timeout_ms,
+                )))
+        except TransportError:
+            raise
+        except Exception as exc:
+            raise TransportError(f"libusb bulk read failed: {exc}") from exc
+        return bytes(data[12:12 + size])
+
+    def clear(self) -> None:
+        try:
+            status = bytes(self.usb.ctrl_transfer(
+                0xA1, 5, 0, self.INTERFACE, 1, timeout=self.timeout_ms,
+            ))
+        except Exception as exc:
+            raise TransportError(
+                f"USBTMC CLEAR is rejected by this firmware: {exc}"
+            ) from exc
+        if not status or status[0] not in {1, 2}:
+            raise TransportError(f"USBTMC CLEAR returned invalid status {status!r}")
+
+    def write(self, command: str | bytes, *, settle: bool = True) -> int:
+        payload = LinuxUsbtmc._frame(command)
+        frame = self._out_frame(
+            payload, self._next_tag(), eom=self.eom_enable,
+        )
+        self._bulk_write(frame)
+        if settle and self.command_delay_ms:
+            time.sleep(self.command_delay_ms / 1000)
+        return len(payload)
+
+    def write_raw(self, payload: bytes) -> int:
+        data = bytes(payload)
+        self._bulk_write(self._out_frame(
+            data, self._next_tag(), eom=self.eom_enable,
+        ))
+        return len(data)
+
+    def read(self, *, max_bytes: int = 32 * 1024 * 1024) -> bytes:
+        self._bulk_write(self._request_frame(self._next_tag(), max_bytes))
+        return self._read_message(max_bytes)
+
+    def _exchange_query(self, command: str | bytes, max_bytes: int) -> bytes:
+        # The first command advances the firmware's delayed response pipeline;
+        # repeating the same idempotent query makes the available reply belong
+        # to this query rather than to the preceding synchronization probe.
+        self.write(command, settle=False)
+        self.write(command, settle=False)
+        if self.command_delay_ms:
+            time.sleep(self.command_delay_ms / 1000)
+        return self.read(max_bytes=max_bytes)
+
+    @staticmethod
+    def _is_identity(data: bytes) -> bool:
+        return (
+            b"SDG2122X" in data
+            and (data.startswith(b"Siglent") or data.startswith(b"*IDN"))
+        )
+
+    @staticmethod
+    def _response_matches(command: str | bytes, data: bytes) -> bool:
+        try:
+            text = data.decode("ascii").strip().upper()
+            query = (
+                command.decode("ascii") if isinstance(command, bytes) else command
+            ).strip().upper()
+        except UnicodeDecodeError:
+            return True
+        if query == "*IDN?":
+            return LibusbUsbtmc._is_identity(data)
+        if query == "*OPC?":
+            return text in {"1", "*OPC 1"}
+        head = query.split(" ", 1)[0].rstrip("?")
+        aliases = {
+            "OUTPUT": "OUTP", "BASIC_WAVE": "BSWV",
+            "MODULATEWAVE": "MDWV", "SWEEPWAVE": "SWWV",
+            "BURSTWAVE": "BTWV", "ARBWAVE": "ARWV",
+            "STORELIST": "STL", "FREQCOUNTER": "FCNT",
+            "ROSCILLATOR": "ROSC",
+        }
+        channel = ""
+        if ":" in head and head.startswith(("C1:", "C2:")):
+            channel, head = head.split(":", 1)
+            channel += ":"
+        head = aliases.get(head, head)
+        if head.startswith("WVDT"):
+            return text.startswith("WVDT")
+        if head.startswith("SYST:"):
+            return bool(text)
+        return text.startswith(channel + head)
+
+    def _synchronize_queries(self) -> None:
+        if self._synchronized:
+            return
+        consecutive = 0
+        for _ in range(16):
+            # Two identical writes cover one unmatched Bulk-IN request left by
+            # the kernel backend or an interrupted prior process. The firmware
+            # retains the latest response, so no distinct response is lost.
+            self.write("*IDN?", settle=False)
+            self.write("*IDN?", settle=False)
+            if self.command_delay_ms:
+                time.sleep(self.command_delay_ms / 1000)
+            data = self.read(max_bytes=4096)
+            consecutive = consecutive + 1 if self._is_identity(data) else 0
+            if consecutive >= 2:
+                self._synchronized = True
+                return
+        raise TransportError(
+            "could not synchronize the SDG2122X delayed USBTMC response pipeline"
+        )
+
+    def query(
+        self,
+        command: str | bytes,
+        *,
+        max_bytes: int = 32 * 1024 * 1024,
+        retries: int = 0,
+        retry_delay_ms: float = 150.0,
+    ) -> bytes:
+        if retries < 0:
+            raise TransportError("query retries cannot be negative")
+        self._synchronize_queries()
+        attempts = retries + 2
+        last_error = None
+        for attempt in range(attempts):
+            try:
+                data = self._exchange_query(command, max_bytes)
+                if not data:
+                    raise TransportError("USBTMC query returned an empty response")
+                if self._response_matches(command, data):
+                    return data
+                self._synchronized = False
+                self._synchronize_queries()
+                raise TransportError(
+                    f"stale response {data[:160]!r} for query {command!r}"
+                )
+            except TransportError as exc:
+                last_error = exc
+                if attempt + 1 < attempts and retry_delay_ms:
+                    time.sleep(retry_delay_ms / 1000)
+        raise TransportError(
+            f"libusb query {command!r} failed: {last_error}"
         )
 
     def query_text(self, command: str, **kwargs) -> str:
