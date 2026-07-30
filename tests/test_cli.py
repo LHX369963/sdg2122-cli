@@ -18,6 +18,10 @@ class FakeInstrument:
             value = command.split(" ", 1)[1]
             if value in ("ON", "OFF"):
                 self.output = f"C1:OUTP {value},LOAD,HZ,PLRT,NOR"
+            elif value.startswith("LOAD,"):
+                load = value.split(",", 1)[1]
+                state = cli.parse_legacy_response(self.output)["STATE"]
+                self.output = f"C1:OUTP {state},LOAD,{load},PLRT,NOR"
         return len(command)
 
     def query_text(self, command, **kwargs):
@@ -48,6 +52,7 @@ def test_safe_output_enable_and_readback():
     assert result["readback"]["output"]["STATE"] == "ON"
     assert "C1:OUTP LOAD,HZ" in fake.commands
     assert "C1:OUTP ON" in fake.commands
+    assert result["before"]["output"]["STATE"] == "OFF"
 
 
 @pytest.mark.parametrize("args", [
@@ -59,6 +64,27 @@ def test_safe_output_enable_and_readback():
 def test_output_limits(args):
     with pytest.raises(ProtocolError):
         cli._validate_output(cli._build_parser().parse_args(args))
+
+
+def test_output_uses_current_load_and_amplitude_for_holistic_limit():
+    fake = FakeInstrument()
+    fake.output = "C1:OUTP OFF,LOAD,50,PLRT,NOR"
+    fake.wave = "C1:BSWV WVTP,SINE,FRQ,1000HZ,AMP,10V,OFST,0V,PHSE,0"
+    args = cli._build_parser().parse_args([
+        "output", "--channel", "1", "--offset", "1V",
+    ])
+    with pytest.raises(ProtocolError, match="selected-load rail"):
+        cli._run_output(fake, args)
+
+
+def test_output_frequency_uses_current_waveform_type():
+    fake = FakeInstrument()
+    fake.wave = "C1:BSWV WVTP,SQUARE,FRQ,1000HZ,AMP,2V,OFST,0V,PHSE,0"
+    args = cli._build_parser().parse_args([
+        "output", "--channel", "1", "--frequency", "26MHz",
+    ])
+    with pytest.raises(ProtocolError, match="SQUARE frequency"):
+        cli._run_output(fake, args)
 
 
 def test_arb_sample_loader(tmp_path):

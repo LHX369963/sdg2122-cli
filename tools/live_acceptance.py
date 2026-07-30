@@ -4,7 +4,10 @@
 from __future__ import annotations
 
 import argparse
+import cmath
+import csv
 import json
+import math
 import subprocess
 import sys
 import time
@@ -17,38 +20,101 @@ SDS_ROOT = ROOT.parent / "sds824"
 SDS = SDS_ROOT / ".venv/bin/sds824"
 SDG_SERIAL = "SDG2XCAC2R0658"
 SDS_SERIAL = "SDS08A0XA08269"
+GROUPS = ("identity", "levels", "waveforms", "modes", "phase", "arb")
 
 
-def command(argv: list[str], *, parse_json: bool = True) -> dict | str:
+def command(argv: list[str], *, expect_json: bool = True) -> dict:
     result = subprocess.run(argv, text=True, capture_output=True)
-    record = {
-        "argv": argv, "returncode": result.returncode,
-        "stdout": result.stdout, "stderr": result.stderr,
+    record: dict = {
+        "argv": argv,
+        "returncode": result.returncode,
+        "stdout": result.stdout,
+        "stderr": result.stderr,
     }
     if result.returncode:
         raise RuntimeError(json.dumps(record, indent=2))
-    if not parse_json:
-        return record
-    try:
-        return json.loads(result.stdout)
-    except json.JSONDecodeError:
-        return record
+    if expect_json and result.stdout.strip():
+        try:
+            record["data"] = json.loads(result.stdout)
+        except json.JSONDecodeError:
+            pass
+    return record
 
 
-def sdg(*args: str):
-    return command([str(SDG), "--serial", SDG_SERIAL, *args])
+def sdg(*args: str, expect_json: bool = True) -> dict:
+    return command(
+        [str(SDG), "--serial", SDG_SERIAL, *args],
+        expect_json=expect_json,
+    )
 
 
-def sds(*args: str):
-    return command([str(SDS), "--serial", SDS_SERIAL, *args])
+def sds(*args: str, expect_json: bool = True) -> dict:
+    return command(
+        [str(SDS), "--serial", SDS_SERIAL, *args],
+        expect_json=expect_json,
+    )
 
 
-def cleanup(report: dict) -> None:
+def stdout(record: dict) -> str:
+    return record["stdout"].strip()
+
+
+def scope_snapshot() -> dict:
+    settings: dict = {"channels": {}}
+    for channel in (1, 2):
+        settings["channels"][str(channel)] = {
+            name: stdout(sds("get", f"channel.n.{name}", "--n", str(channel), expect_json=False))
+            for name in (
+                "switch", "impedance", "probe", "coupling",
+                "scale", "offset", "bwlimit",
+            )
+        }
+    settings["timebase"] = {
+        name: stdout(sds("get", f"timebase.{name}", expect_json=False))
+        for name in ("scale", "delay")
+    }
+    settings["trigger_status"] = stdout(
+        sds("get", "trigger.status", expect_json=False)
+    )
+    return settings
+
+
+def restore_scope(snapshot: dict, report: dict) -> None:
+    restored = report.setdefault("scope_restore", [])
+    for channel in (1, 2):
+        values = snapshot["channels"][str(channel)]
+        # Restore range-affecting values before visibility.
+        for name in ("impedance", "coupling", "scale", "offset", "bwlimit"):
+            restored.append(sds(
+                "set", f"channel.n.{name}", values[name], "--n", str(channel),
+            ))
+        probe = values["probe"]
+        restored.append(sds(
+            "set", "channel.n.probe", "VALue", probe, "--n", str(channel),
+        ))
+        restored.append(sds(
+            "set", "channel.n.switch", values["switch"], "--n", str(channel),
+        ))
+    for name in ("scale", "delay"):
+        restored.append(sds("set", f"timebase.{name}", snapshot["timebase"][name]))
+    action = "trigger.stop" if "STOP" in snapshot["trigger_status"].upper() else "trigger.run"
+    restored.append(sds("action", action))
+
+
+def cleanup_generator(report: dict) -> None:
+    """Leave a deterministic safe baseline, never an energized historical state."""
     errors = []
     for channel in (1, 2):
         for args in (
             ("set", "output.state", "OFF", "--channel", str(channel)),
-            ("set", "output.load", "HZ", "--channel", str(channel)),
+            ("set", "modulation.state", "OFF", "--channel", str(channel)),
+            ("set", "sweep.state", "OFF", "--channel", str(channel)),
+            ("set", "burst.state", "OFF", "--channel", str(channel)),
+            (
+                "output", "--channel", str(channel), "--waveform", "sine",
+                "--frequency", "1kHz", "--amplitude", "2Vpp", "--offset", "0V",
+                "--phase", "0", "--load", "HZ", "--disable",
+            ),
         ):
             try:
                 report["cleanup"].append(sdg(*args))
@@ -56,47 +122,239 @@ def cleanup(report: dict) -> None:
                 errors.append(str(exc))
     if errors:
         report["cleanup_errors"] = errors
-        raise RuntimeError("cleanup failed: " + "; ".join(errors))
+        raise RuntimeError("generator cleanup failed: " + "; ".join(errors))
 
 
-def prepare_scope(report: dict) -> None:
-    report["scope_before"] = sds("config")
+def prepare_scope(report: dict, *, scale: str = "0.5", timebase: str = "0.0002") -> None:
+    report["scope_before_config"] = sds("config")
+    report["steps"].append(sds("set", "timebase.scale", timebase))
+    report["steps"].append(sds("set", "timebase.delay", "0"))
     for channel in (1, 2):
-        report["steps"].append(sds("set", "channel.n.switch", "ON", "--n", str(channel)))
-        report["steps"].append(sds("set", "channel.n.impedance", "ONEMeg", "--n", str(channel)))
-        report["steps"].append(sds("set", "channel.n.probe", "1", "--n", str(channel)))
-        report["steps"].append(sds("set", "channel.n.coupling", "DC", "--n", str(channel)))
-        report["steps"].append(sds("set", "channel.n.scale", "0.5", "--n", str(channel)))
-        report["steps"].append(sds("set", "channel.n.offset", "0", "--n", str(channel)))
+        report["steps"].append(sds(
+            "set", "channel.n.switch", "ON", "--n", str(channel),
+        ))
+        report["steps"].append(sds(
+            "set", "channel.n.impedance", "ONEMeg", "--n", str(channel),
+        ))
+        report["steps"].append(sds(
+            "set", "channel.n.probe", "DEFault", "--n", str(channel),
+        ))
+        report["steps"].append(sds(
+            "set", "channel.n.coupling", "DC", "--n", str(channel),
+        ))
+        report["steps"].append(sds(
+            "set", "channel.n.bwlimit", "OFF", "--n", str(channel),
+        ))
+        report["steps"].append(sds(
+            "set", "channel.n.scale", scale, "--n", str(channel),
+        ))
+        report["steps"].append(sds(
+            "set", "channel.n.offset", "0", "--n", str(channel),
+        ))
+
+
+def measurement_value(record: dict) -> float:
+    data = record.get("data")
+    if not isinstance(data, dict):
+        raise RuntimeError(f"measurement did not return JSON: {record}")
+    measurements = data.get("measurements")
+    value = (
+        next(iter(measurements.values()))
+        if isinstance(measurements, dict) and len(measurements) == 1
+        else None
+    )
+    if not isinstance(value, (int, float)):
+        raise RuntimeError(f"measurement has no numeric value: {record}")
+    return float(value)
+
+
+def measure_channel(report: dict, channel: int, *, scale: float = 0.5) -> dict:
+    source = f"C{channel}"
+    values = {
+        metric: sds("measure", metric, "--source", source, "--json")
+        for metric in ("freq", "pkpk", "max", "min", "mean", "rms")
+    }
+    pkpk = measurement_value(values["pkpk"])
+    divisions = pkpk / scale
+    values["range_check"] = {
+        "scale_v_per_div": scale,
+        "peak_to_peak_divisions": divisions,
+        "valid": 2.0 <= divisions <= 6.0,
+    }
+    if not 2.0 <= divisions <= 6.0:
+        raise RuntimeError(
+            f"{source} occupies {divisions:.3g} divisions at {scale:g} V/div; "
+            "rerange and reacquire"
+        )
+    report["measurements"].setdefault(source, []).append(values)
+    return values
+
+
+def basic_output(channel: int, waveform: str, **values: str) -> tuple[str, ...]:
+    args = [
+        "output", "--channel", str(channel), "--waveform", waveform,
+        "--frequency", values.get("frequency", "1kHz"),
+        "--amplitude", values.get("amplitude", "2Vpp"),
+        "--offset", values.get("offset", "0V"),
+        "--load", "HZ", "--enable",
+    ]
+    for option in ("phase", "duty", "symmetry", "width", "rise", "fall"):
+        if option in values:
+            args.extend(("--" + option.replace("_", "-"), values[option]))
+    return tuple(args)
 
 
 def identity(report: dict) -> None:
     report["steps"].append(sdg("info"))
-    report["steps"].append(sdg("config"))
+    report["generator_config"] = sdg("config")
     report["steps"].append(sds("info"))
+    report["scope_config"] = sds("config")
 
 
 def levels(report: dict) -> None:
     prepare_scope(report)
     for channel in (1, 2):
-        report["steps"].append(sdg(
-            "output", "--channel", str(channel), "--waveform", "sine",
-            "--frequency", "1kHz", "--amplitude", "2Vpp", "--offset", "0V",
-            "--phase", "0", "--load", "HZ", "--enable",
-        ))
+        report["steps"].append(sdg(*basic_output(
+            channel, "sine", frequency="1kHz", amplitude="2Vpp",
+            offset="0V", phase="0",
+        )))
     time.sleep(0.5)
     for channel in (1, 2):
-        source = f"C{channel}"
-        measured = {
-            metric: sds("measure", metric, "--source", source, "--json")
-            for metric in ("freq", "pkpk", "max", "min", "mean")
-        }
-        report["measurements"][source] = measured
+        measure_channel(report, channel)
+
+
+def waveforms(report: dict) -> None:
+    prepare_scope(report)
+    cases = (
+        ("sine", {}),
+        ("square", {"duty": "40"}),
+        ("ramp", {"symmetry": "35"}),
+        ("pulse", {"width": "250us", "rise": "50ns", "fall": "50ns"}),
+    )
+    for waveform, options in cases:
+        case = {"waveform": waveform, "channels": {}}
+        report.setdefault("cases", []).append(case)
+        for channel in (1, 2):
+            case["channels"][f"C{channel}"] = sdg(
+                *basic_output(channel, waveform, **options)
+            )
+        time.sleep(0.35)
+        for channel in (1, 2):
+            case["channels"][f"C{channel}"]["measurements"] = measure_channel(
+                report, channel,
+            )
+
+
+def modes(report: dict) -> None:
+    prepare_scope(report)
+    report["steps"].append(sdg(*basic_output(1, "sine", frequency="10kHz")))
+    report["steps"].append(sdg(
+        "modulate", "am", "--channel", "1", "--source", "INT",
+        "--shape", "SINE", "--frequency", "1kHz", "--depth", "50", "--enable",
+    ))
+    time.sleep(0.5)
+    report["am"] = measure_channel(report, 1)
+    report["steps"].append(sdg(
+        "modulate", "am", "--channel", "1", "--disable",
+    ))
+    report["steps"].append(sdg(
+        "modulate", "fm", "--channel", "1", "--source", "INT",
+        "--shape", "SINE", "--frequency", "1kHz",
+        "--deviation", "2kHz", "--enable",
+    ))
+    time.sleep(0.5)
+    report["fm"] = measure_channel(report, 1)
+    report["steps"].append(sdg(
+        "modulate", "fm", "--channel", "1", "--disable",
+    ))
+    report["steps"].append(sdg(
+        "sweep-config", "--channel", "1", "--start", "5kHz",
+        "--stop", "15kHz", "--time", "1s", "--spacing", "LINE",
+        "--direction", "UP", "--trigger-source", "INT", "--enable",
+    ))
+    time.sleep(0.5)
+    report["sweep_screenshot"] = str(ROOT / "validation/modes-sweep.png")
+    report["steps"].append(sds("screenshot", report["sweep_screenshot"]))
+    report["steps"].append(sdg("sweep-config", "--channel", "1", "--disable"))
+    report["steps"].append(sdg(
+        "burst-config", "--channel", "1", "--mode", "NCYC", "--cycles", "5",
+        "--period", "10ms", "--trigger-source", "INT", "--enable",
+    ))
+    time.sleep(0.5)
+    report["burst_screenshot"] = str(ROOT / "validation/modes-burst.png")
+    report["steps"].append(sds("screenshot", report["burst_screenshot"]))
+
+
+def _phasor(path: Path, frequency: float) -> complex:
+    samples: list[tuple[float, float]] = []
+    with path.open(newline="") as handle:
+        for row in csv.DictReader(handle):
+            samples.append((float(row["time_seconds"]), float(row["volts"])))
+    if len(samples) < 100:
+        raise RuntimeError(f"{path} has too few samples")
+    mean = sum(value for _, value in samples) / len(samples)
+    return sum(
+        (value - mean) * cmath.exp(-2j * math.pi * frequency * instant)
+        for instant, value in samples
+    )
+
+
+def _phase_difference(c1: Path, c2: Path, frequency: float) -> float:
+    angle = math.degrees(cmath.phase(_phasor(c2, frequency) / _phasor(c1, frequency)))
+    return (angle + 180.0) % 360.0 - 180.0
+
+
+def phase(report: dict) -> None:
+    prepare_scope(report, timebase="0.0002")
+    report["steps"].append(sdg(*basic_output(1, "sine", phase="0")))
+    for requested in (0, 30, 90, 180):
+        report["steps"].append(sdg(*basic_output(
+            2, "sine", phase=str(requested),
+        )))
+        report["steps"].append(sdg("phase-align", "--yes"))
+        time.sleep(0.3)
+        report["steps"].append(sds("action", "trigger.stop"))
+        paths = [
+            ROOT / "validation" / f"phase-{requested}-c{channel}.csv"
+            for channel in (1, 2)
+        ]
+        try:
+            for channel, path in enumerate(paths, 1):
+                report["steps"].append(sds(
+                    "waveform", str(path), "--source", f"C{channel}",
+                    "--points", "8192", "--width", "WORD",
+                ))
+        finally:
+            report["steps"].append(sds("action", "trigger.run"))
+        measured = _phase_difference(paths[0], paths[1], 1000.0)
+        error = (measured - requested + 180.0) % 360.0 - 180.0
+        report.setdefault("phase_cases", []).append({
+            "requested_degrees": requested,
+            "measured_degrees": measured,
+            "error_degrees": error,
+            "waveforms": [str(path) for path in paths],
+        })
+
+
+def arb(report: dict) -> None:
+    prepare_scope(report)
+    for channel in (1, 2):
+        report["steps"].append(sdg(
+            "arb", "select", "Cardiac", "--channel", str(channel),
+        ))
+        report["steps"].append(sdg(*basic_output(
+            channel, "arb", frequency="100Hz", amplitude="2Vpp",
+        )))
+    time.sleep(0.5)
+    report["screenshot"] = str(ROOT / "validation/arb-cardiac.png")
+    report["steps"].append(sds("screenshot", report["screenshot"]))
+    for channel in (1, 2):
+        measure_channel(report, channel)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("group", choices=("identity", "levels"))
+    parser.add_argument("group", choices=GROUPS)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     report = {
@@ -104,8 +362,12 @@ def main() -> int:
         "started": datetime.now().astimezone().isoformat(),
         "steps": [], "measurements": {}, "cleanup": [], "passed": False,
     }
-    failure = None
+    failure: Exception | None = None
+    scope_before = None
     try:
+        # Capture scope state before any group can modify it.
+        scope_before = scope_snapshot()
+        report["scope_before"] = scope_before
         globals()[args.group](report)
         report["passed"] = True
     except Exception as exc:
@@ -113,10 +375,17 @@ def main() -> int:
         report["error"] = str(exc)
     finally:
         try:
-            cleanup(report)
+            cleanup_generator(report)
         except Exception as exc:
             failure = failure or exc
             report["passed"] = False
+        if scope_before is not None:
+            try:
+                restore_scope(scope_before, report)
+            except Exception as exc:
+                report["scope_restore_error"] = str(exc)
+                failure = failure or exc
+                report["passed"] = False
         report["finished"] = datetime.now().astimezone().isoformat()
         output = args.output or ROOT / "validation" / f"{args.group}.json"
         output.parent.mkdir(parents=True, exist_ok=True)

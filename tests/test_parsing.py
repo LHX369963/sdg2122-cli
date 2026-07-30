@@ -37,6 +37,12 @@ def test_parse_modulation_namespaces():
     assert parsed["CARR.FRQ"] == "10000HZ"
 
 
+def test_parse_reference_clock_source():
+    parsed = parse_legacy_response("ROSC INT,10MOUT,OFF")
+    assert parsed["SOURCE"] == "INT"
+    assert parsed["10MOUT"] == "OFF"
+
+
 @pytest.mark.parametrize("source, expected", [
     ("on", "ON"), ("false", "OFF"), ("1", "ON"), ("0", "OFF"),
 ])

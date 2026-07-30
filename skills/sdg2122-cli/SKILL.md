@@ -108,6 +108,10 @@ Run connected acceptance one group at a time:
 ```bash
 python tools/live_acceptance.py identity
 python tools/live_acceptance.py levels
+python tools/live_acceptance.py waveforms
+python tools/live_acceptance.py modes
+python tools/live_acceptance.py phase
+python tools/live_acceptance.py arb
 ```
 
 Inspect the JSON under `validation/` before proceeding. Do not claim frequency

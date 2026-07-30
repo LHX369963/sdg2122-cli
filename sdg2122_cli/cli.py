@@ -264,33 +264,72 @@ def _set_verified(instrument: LinuxUsbtmc, name: str, value: str, channel: int |
 
 
 def _validate_output(args) -> None:
-    wave = args.waveform.upper() if args.waveform else None
-    if args.frequency and wave:
-        hz = _base_quantity(args.frequency)
+    return _validate_output_against_state(args, {}, {})
+
+
+def _validate_output_against_state(
+    args, output_state: dict[str, str], wave_state: dict[str, str],
+) -> None:
+    wave = (
+        args.waveform.upper() if args.waveform
+        else wave_state.get("WVTP", "").upper()
+    )
+    frequency = args.frequency or wave_state.get("FRQ")
+    if frequency and wave not in {"NOISE", "DC", ""}:
+        hz = _base_quantity(frequency)
         limit = FREQUENCY_LIMITS.get(wave)
-        if hz <= 0 or (limit and hz > limit):
-            raise ProtocolError(f"{wave} frequency must be positive and no more than {limit:g} Hz")
-    if args.load:
-        load = args.load.upper()
-        if load not in {"HZ", "HIGHZ", "INF", "INFINITY"}:
-            ohms = _base_quantity(load)
-            if not 50 <= ohms <= 100000:
-                raise ProtocolError("load must be HZ or 50..100000 ohms")
-    if args.amplitude:
-        vpp = _base_quantity(args.amplitude)
-        high_z = not args.load or args.load.upper() in {"HZ", "HIGHZ", "INF", "INFINITY"}
-        maximum = 20.0 if high_z else 10.0
-        if not 0.002 <= vpp <= maximum:
-            raise ProtocolError(f"amplitude must be 0.002..{maximum:g} Vpp for the selected load")
-        offset = _base_quantity(args.offset) if args.offset else 0.0
-        rail = 10.0 if high_z else 5.0
-        if abs(offset) + vpp / 2 > rail + 1e-12:
-            raise ProtocolError("offset plus half amplitude exceeds the selected-load voltage range")
+        if hz < 1e-6 or (limit and hz > limit):
+            raise ProtocolError(
+                f"{wave} frequency must be 1 uHz..{limit:g} Hz"
+            )
+
+    load = (args.load or output_state.get("LOAD", "")).upper()
+    if load in {"HIGHZ", "INF", "INFINITY"}:
+        load = "HZ"
+    if load and load != "HZ":
+        ohms = _base_quantity(load)
+        if not 50 <= ohms <= 100000:
+            raise ProtocolError("load must be HZ or 50..100000 ohms")
+    high_z = load in {"", "HZ"}
+
+    amplitude = args.amplitude or wave_state.get("AMP")
+    offset = args.offset or wave_state.get("OFST")
+    if wave == "DC":
+        amplitude = None
+    vpp = _base_quantity(amplitude) if amplitude else 0.0
+    offset_v = _base_quantity(offset) if offset else 0.0
+    maximum = 20.0 if high_z else 10.0
+    minimum = 0.002 if high_z else 0.001
+    if amplitude and not minimum <= vpp <= maximum:
+        raise ProtocolError(
+            f"amplitude must be {minimum:g}..{maximum:g} Vpp for the selected load"
+        )
+    rail = 10.0 if high_z else 5.0
+    excursion = abs(offset_v) + vpp / 2
+    if excursion > rail + 1e-12:
+        raise ProtocolError(
+            f"offset plus half amplitude is {excursion:g} V, exceeding the "
+            f"{rail:g} V selected-load rail"
+        )
+
+    for label, value in (
+        ("phase", args.phase), ("duty", args.duty), ("symmetry", args.symmetry),
+    ):
+        if value is None:
+            continue
+        number = _base_quantity(value)
+        upper = 360.0 if label == "phase" else 100.0
+        if not 0 <= number <= upper:
+            raise ProtocolError(f"{label} must be 0..{upper:g}")
 
 
 def _run_output(instrument: LinuxUsbtmc, args) -> dict:
-    _validate_output(args)
     channel = args.channel
+    original_output_response = instrument.query_text(f"C{channel}:OUTP?")
+    original_wave_response = instrument.query_text(f"C{channel}:BSWV?")
+    original_output = parse_legacy_response(original_output_response)
+    original_wave = parse_legacy_response(original_wave_response)
+    _validate_output_against_state(args, original_output, original_wave)
     changes = []
     pairs = (
         ("wave.type", args.waveform.upper() if args.waveform else None),
@@ -317,6 +356,7 @@ def _run_output(instrument: LinuxUsbtmc, args) -> dict:
         changes.append(_set_verified(instrument, "output.state", "ON", channel))
     return {
         "channel": channel,
+        "before": {"output": original_output, "wave": original_wave},
         "changes": changes,
         "readback": {
             "output": parse_legacy_response(instrument.query_text(f"C{channel}:OUTP?")),

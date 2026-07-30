@@ -67,6 +67,8 @@ def parse_legacy_response(response: str) -> dict[str, str]:
         return result
     if result.get("command") in {"OUTP", "OUTPUT"} and tokens[0].upper() in {"ON", "OFF"}:
         result["STATE"] = tokens.pop(0).upper()
+    if result.get("command") == "ROSC" and tokens[0].upper() in {"INT", "EXT"}:
+        result["SOURCE"] = tokens.pop(0).upper()
     # MDWV responses can concatenate the modulation type to the command header.
     first = tokens[0].upper()
     for mode in ("DSBAM", "PWM", "AM", "FM", "PM", "ASK", "FSK", "PSK"):

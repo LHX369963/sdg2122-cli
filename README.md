@@ -175,8 +175,16 @@ sdg2122 batch commands.scpi
 python -m pytest
 python tools/live_acceptance.py identity
 python tools/live_acceptance.py levels
+python tools/live_acceptance.py waveforms
+python tools/live_acceptance.py modes
+python tools/live_acceptance.py phase
+python tools/live_acceptance.py arb
 ```
 
+Run one connected group at a time and inspect its report before continuing.
+The runner restores the scope settings it changed, then leaves both generator
+channels in a deterministic safe baseline: sine, 1 kHz, 2 Vpp, 0 V offset,
+0° phase, `HZ` load, output off, with modulation/sweep/burst disabled.
 Connected reports are written under `validation/`; see
 [`docs/validation.md`](docs/validation.md) for evidence and limitations.
 
