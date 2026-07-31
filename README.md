@@ -125,10 +125,14 @@ the requested lower orders; 39R7 otherwise acknowledges those writes but can
 discard them, leaving only the fundamental.
 Every nonzero tone write is likewise settled and identity-probed before the
 next tone is sent.
-The table is first built with zero fundamental/tone phases; requested
-integer-degree phases are applied only after those entries exist. This avoids
-39R7 silently dropping lower-order entries when a random phase is present
-during table creation.
+The table is built from a zero fundamental-phase reference. Each requested
+tone is first created at zero phase, its integer-degree phase is then applied,
+and the requested fundamental phase is applied last. Physical validation
+showed that shortening the full-table clear or initial tone-creation barriers
+silently loses the harmonic, so those remain 10 seconds. Version 0.6.3 instead
+removes redundant per-scalar queries and reset, and shortens only the
+already-existing tone's phase-update barrier to the measured-safe 2 seconds.
+It avoids early query polling, which can queue stale replies.
 For `--enable`, it waits for the configuration blackout to finish, proves
 identity, arms `HARMSTATE`, and only then asserts `OUTP`. Firmware 39R7 accepts
 an immediate or reversed enable sequence but leaves the physical BNC muted.

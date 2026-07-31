@@ -63,6 +63,22 @@ def test_safe_output_enable_and_readback():
     assert result["before"]["output"]["STATE"] == "OFF"
 
 
+def test_verified_set_retries_one_explicit_stale_response():
+    class OneStale(FakeInstrument):
+        stale = True
+
+        def query_text(self, command, **kwargs):
+            if command == "C1:OUTP?" and self.stale:
+                self.stale = False
+                raise cli.Sdg2122Error(
+                    "stale response b'IDN' for query 'C1:OUTP?'"
+                )
+            return super().query_text(command, **kwargs)
+
+    result = cli._set_verified(OneStale(), "output.state", "OFF", 1)
+    assert result["actual"] == "OFF"
+
+
 @pytest.mark.parametrize("args", [
     ["output", "--channel", "1", "--waveform", "sine", "--frequency", "121MHz"],
     ["output", "--channel", "1", "--waveform", "square", "--frequency", "26MHz"],
@@ -340,7 +356,7 @@ def test_harmonic_apply_uses_one_transaction_without_harmonic_queries(monkeypatc
     assert result["readback"]["output"]["LOAD"] == "50"
     assert result["readback"]["wave"]["FRQ"] == "10000"
     assert [tone["order"] for tone in result["tones"]] == [7, 8]
-    assert sum(command.endswith("?") for command in fake.commands) == 16
+    assert sum(command.endswith("?") for command in fake.commands) == 9
     assert result["post_clear_identity"].startswith("Siglent Technologies")
     assert len(result["post_tone_identities"]) == 2
     assert len(result["post_phase_identities"]) == 2
@@ -396,7 +412,10 @@ def test_harmonic_apply_arms_harmonics_before_enabling_output(monkeypatch):
     harmonic_on = fake.commands.index("C1:HARM HARMSTATE,ON")
     output_on = fake.commands.index("C1:OUTP ON")
     assert harmonic_on < output_on
-    assert sleeps.count(cli.POST_HARM_QUIET_SECONDS) >= 2
+    # Clear, target creation, and requested hold each require 10 s; changing
+    # the phase of an existing target uses the shorter measured barrier.
+    assert sleeps.count(cli.POST_HARM_QUIET_SECONDS) == 3
+    assert sleeps.count(cli.HARM_PHASE_SETTLE_SECONDS) == 1
     settled_identity = fake.commands.index("*IDN?")
     assert settled_identity < harmonic_on
 

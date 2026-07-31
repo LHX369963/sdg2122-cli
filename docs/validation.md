@@ -148,15 +148,26 @@ fractional `HARMPHASE` writes were accepted but produced only the fundamental.
 More importantly, building a lower-order table entry with nonzero phases, or
 issuing another nonzero entry during the preceding table rebuild, could also
 discard acknowledged tones. Version 0.6.2 therefore clears and settles the
-table, builds each requested amplitude at zero phase with an identity probe
-after every entry, applies integer phases only after the entries exist, and
-then applies the fundamental phase.
+table from a zero fundamental-phase reference, creates and identity-probes
+each tone at zero phase, applies the requested integer harmonic phases only
+after those entries exist, and then applies the fundamental phase.
 
 The final real TUI `N → A → Space` run generated 129.5 kHz at 228° plus its
 259 kHz second harmonic at 152°, with CH1 load read back as 50 ohms. SDS824
 waveform fitting measured 116.14 mVpp and 100.45 mVpp respectively versus
 113.74 mVpp and 97.59 mVpp commanded. Evidence is retained under
 `contest/validation/gbench_random_tui_verified_20260731/`.
+
+Timing characterization found two distinct cases. Full-table clear and initial
+nonzero tone creation still need their 10-second barriers: shortening either
+was acknowledged but SDS fitting measured only the fundamental. Updating the
+phase of an entry that already exists passed with a 2-second barrier.
+Version 0.6.3 also verifies the seven scalar base writes with one combined
+OUTP/BSWV snapshot and removes gbench's redundant reset. A deterministic
+random apply completed in 26.73 seconds; SDS fitting then measured the
+155.5 kHz fundamental at 137.28 mVpp and its 466.5 kHz third harmonic at
+87.85 mVpp. Evidence is under
+`contest/validation/gbench_fast_staged_physical_20260731/`.
 
 ## Acceptance groups
 

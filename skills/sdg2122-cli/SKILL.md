@@ -105,9 +105,14 @@ acknowledged but discarded.
 Settle and prove identity after every nonzero tone before writing another;
 back-to-back target tones can otherwise be acknowledged while neither appears
 at the physical output.
-Build entries at zero fundamental/tone phase, then apply requested phases after
-the amplitude table exists. This staging is required for random phase groups,
-not a request to force the final waveform to zero phase.
+Build the table from zero fundamental phase, create every requested tone at
+zero phase, apply its requested integer-degree phase only after the entry
+exists, and apply the requested fundamental phase last. The final waveform
+retains all requested phases. On 39R7, keep 10-second barriers after the
+full-table clear and each initial nonzero tone creation; shorter waits were
+acknowledged but physically produced only the fundamental. A phase-only update
+of an existing entry passed with 2 seconds. Do not poll identity during a
+blackout: early queries can queue delayed stale responses.
 
 For a controlled relative phase, use `phase.mode PHASELOCKED`, establish the
 zero reference with `phase-align`, enable `coupling.phase`, then set

@@ -44,6 +44,9 @@ NEGATIVE_QUANTITY_OPTIONS = {
 }
 NEGATIVE_POSITIONAL_SENTINEL = "__SDG2122_NEGATIVE__"
 POST_HARM_QUIET_SECONDS = 10.0
+HARM_CLEAR_SETTLE_SECONDS = 10.0
+HARM_TONE_CREATE_SETTLE_SECONDS = 10.0
+HARM_PHASE_SETTLE_SECONDS = 2.0
 
 
 def _add_connection(parser: argparse.ArgumentParser) -> None:
@@ -353,6 +356,19 @@ def _extract_spec_value(spec, response: str) -> str:
     return response_value(response, spec.parameter.split(",")[-1])
 
 
+def _query_retry_known_stale(instrument: LinuxUsbtmc, command: str) -> str:
+    last: Sdg2122Error | None = None
+    for _ in range(4):
+        try:
+            return instrument.query_text(command)
+        except Sdg2122Error as exc:
+            if "stale response" not in str(exc):
+                raise
+            last = exc
+    assert last is not None
+    raise last
+
+
 def _set_verified(instrument: LinuxUsbtmc, name: str, value: str, channel: int | None) -> dict:
     spec = get_command(name)
     canonical = _canonical_value(spec, value)
@@ -362,7 +378,9 @@ def _set_verified(instrument: LinuxUsbtmc, name: str, value: str, channel: int |
     )
     rendered = render_write(spec, wire_value, channel)
     instrument.write(rendered)
-    response = instrument.query_text(render_query(spec, channel))
+    response = _query_retry_known_stale(
+        instrument, render_query(spec, channel)
+    )
     if spec.name == "harmonic.config":
         actual, equivalent = _harmonic_config_readback(value, response)
     else:
@@ -679,10 +697,15 @@ def _run_harmonic_apply(instrument: LinuxUsbtmc, args) -> dict:
         ("wave.amplitude", args.fundamental_amplitude),
         ("wave.offset", args.offset),
     ):
-        result = _set_verified(instrument, name, value, channel)
-        writes.append(result["command"])
+        spec = get_command(name)
+        command = render_write(
+            spec, _canonical_value(spec, value), channel
+        )
+        write(command)
 
-    # Verify every stable base/output field before entering HARM mode.
+    # Verify the complete stable base/output state once before entering HARM
+    # mode. The old path queried after every scalar write and then queried the
+    # same snapshots again here, adding several seconds without more evidence.
     # Connected diagnosis showed that querying OUTP? after the complete HARM
     # transaction can wedge this firmware even though the same query is sound
     # here.
@@ -735,7 +758,12 @@ def _run_harmonic_apply(instrument: LinuxUsbtmc, args) -> dict:
     # Clearing through order 16 starts a firmware table-commit blackout.
     # Writes for a lower target order sent immediately afterwards can be
     # acknowledged yet discarded (physically leaving only the fundamental).
-    time.sleep(POST_HARM_QUIET_SECONDS)
+    # Clearing the complete 2..16 table has a measured ~10 s blackout. Early
+    # queries do not shorten it and can queue a duplicate delayed response, so
+    # use one fixed clear barrier and do not poll during it. Prove identity
+    # only after the full barrier; that query is also the firmware handshake
+    # needed before the first target entry is accepted.
+    time.sleep(HARM_CLEAR_SETTLE_SECONDS)
     clear_identity = instrument.query_text("*IDN?")
     if "SDG2122X" not in clear_identity:
         raise ProtocolError(
@@ -748,10 +776,9 @@ def _run_harmonic_apply(instrument: LinuxUsbtmc, args) -> dict:
             f"{tone['order']},HARMAMP,{tone['amplitude_vpp']:.15g},"
             "HARMPHASE,0",
         )
-        # A nonzero table entry also rebuilds the harmonic waveform. Sending
-        # the next entry during that blackout can discard both requested
-        # components while still acknowledging the writes.
-        time.sleep(POST_HARM_QUIET_SECONDS)
+        # Creating a nonzero entry is another full table rebuild. A shorter
+        # wait was acknowledged but physically produced only the fundamental.
+        time.sleep(HARM_TONE_CREATE_SETTLE_SECONDS)
         tone_identity = instrument.query_text("*IDN?")
         if "SDG2122X" not in tone_identity:
             raise ProtocolError(
@@ -768,7 +795,9 @@ def _run_harmonic_apply(instrument: LinuxUsbtmc, args) -> dict:
             f"{tone['order']},HARMAMP,{tone['amplitude_vpp']:.15g},"
             f"HARMPHASE,{tone['phase_deg']:.15g}",
         )
-        time.sleep(POST_HARM_QUIET_SECONDS)
+        # Updating an entry that already exists commits much faster than
+        # creating it. Connected scope validation passed with this 2 s stage.
+        time.sleep(HARM_PHASE_SETTLE_SECONDS)
         phase_identity = instrument.query_text("*IDN?")
         if "SDG2122X" not in phase_identity:
             raise ProtocolError(
@@ -776,14 +805,35 @@ def _run_harmonic_apply(instrument: LinuxUsbtmc, args) -> dict:
                 f"{tone['order']} phase settle: {phase_identity!r}"
             )
         phase_identities.append(phase_identity)
-    phase_result = _set_verified(
-        instrument, "wave.phase", args.phase, channel
+    phase_spec = get_command("wave.phase")
+    phase_command = render_write(
+        phase_spec, _canonical_value(phase_spec, args.phase), channel
     )
-    writes.append(phase_result["command"])
-    wave = parse_legacy_response(instrument.query_text(f"C{channel}:BSWV?"))
-    identity = tone_identities[-1] if tone_identities else clear_identity
-    if phase_identities:
-        identity = phase_identities[-1]
+    write(phase_command)
+    phase_response = _query_retry_known_stale(
+        instrument, f"C{channel}:BSWV?"
+    )
+    wave = parse_legacy_response(phase_response)
+    if not _equivalent(args.phase, wave.get("PHSE", "")):
+        # 39R7 can discard the first base-phase write even after the final
+        # tone's identity handshake. The BSWV read above completes that last
+        # transition, so retry the write once immediately rather than adding
+        # another unconditional delay to every successful transaction.
+        write(phase_command)
+        phase_response = _query_retry_known_stale(
+            instrument, f"C{channel}:BSWV?"
+        )
+        wave = parse_legacy_response(phase_response)
+    if not _equivalent(args.phase, wave.get("PHSE", "")):
+        raise ProtocolError(
+            f"wave.phase readback mismatch: requested {args.phase!r}, "
+            f"got {wave.get('PHSE', '')!r}; response={phase_response!r}"
+        )
+    identity = instrument.query_text("*IDN?")
+    if "SDG2122X" not in identity:
+        raise ProtocolError(
+            f"unexpected identity after HARM stages: {identity!r}"
+        )
     if args.enable:
         # Arm harmonic synthesis while the analog output is muted, then turn
         # the output on. Each table write above has already completed its
@@ -794,7 +844,6 @@ def _run_harmonic_apply(instrument: LinuxUsbtmc, args) -> dict:
             time.sleep(args.hold_seconds)
             write(render_write(get_command("output.state"), "OFF", channel))
             harmonic_write("harmonic.state", "OFF")
-        time.sleep(POST_HARM_QUIET_SECONDS)
         identity = instrument.query_text("*IDN?")
         if "SDG2122X" not in identity:
             raise ProtocolError(
