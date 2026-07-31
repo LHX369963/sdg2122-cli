@@ -169,6 +169,14 @@ random apply completed in 26.73 seconds; SDS fitting then measured the
 87.85 mVpp. Evidence is under
 `contest/validation/gbench_fast_staged_physical_20260731/`.
 
+Version 0.6.4 corrects the basic `output` workflow when a command changes both
+load convention and amplitude.  A connected HZ→50 transition followed by a
+150 mVpp request now finishes with `BSWV AMP,0.15V`; SDS C1 measured
+300.83 mVpp at the high-impedance tee, as expected for the selected 50-ohm
+display convention.  The retained evidence is
+`contest/ad9233_adc模块/validation/display_frequency_spectrum_20260731/`
+`sdg_fixed_load_order*.json`.
+
 ## Acceptance groups
 
 1. `identity`: identity, output state, load, basic-wave snapshot, and cleanup.

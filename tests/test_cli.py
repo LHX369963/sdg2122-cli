@@ -63,6 +63,55 @@ def test_safe_output_enable_and_readback():
     assert result["before"]["output"]["STATE"] == "OFF"
 
 
+def test_output_applies_load_before_amplitude_to_preserve_final_convention():
+    class LoadSensitiveFake(FakeInstrument):
+        def __init__(self):
+            super().__init__()
+            self.output = "C1:OUTP OFF,LOAD,HZ,PLRT,NOR"
+            self.displayed_vpp = 0.15
+            self.physical_open_vpp = 0.15
+            self._update_wave()
+
+        def _update_wave(self):
+            self.wave = (
+                "C1:BSWV WVTP,SINE,FRQ,1000HZ,"
+                f"AMP,{self.displayed_vpp:g}V,OFST,0V,PHSE,0"
+            )
+
+        def write(self, command, **kwargs):
+            if command.startswith("C1:OUTP LOAD,"):
+                load = command.rsplit(",", 1)[1]
+                self.displayed_vpp = (
+                    self.physical_open_vpp / 2 if load == "50"
+                    else self.physical_open_vpp
+                )
+                result = super().write(command, **kwargs)
+                self._update_wave()
+                return result
+            if command.startswith("C1:BSWV AMP,"):
+                self.commands.append(command)
+                self.displayed_vpp = float(command.rsplit(",", 1)[1])
+                load = cli.parse_legacy_response(self.output)["LOAD"]
+                self.physical_open_vpp = self.displayed_vpp * (
+                    2 if load == "50" else 1
+                )
+                self._update_wave()
+                return len(command)
+            return super().write(command, **kwargs)
+
+    fake = LoadSensitiveFake()
+    args = cli._build_parser().parse_args([
+        "output", "--channel", "1", "--amplitude", "150mVpp",
+        "--load", "50", "--enable",
+    ])
+    result = cli._run_output(fake, args)
+    load_index = fake.commands.index("C1:OUTP LOAD,50")
+    amplitude_index = fake.commands.index("C1:BSWV AMP,0.15")
+    assert load_index < amplitude_index
+    assert result["readback"]["wave"]["AMP"] == "0.15V"
+    assert fake.physical_open_vpp == pytest.approx(0.30)
+
+
 def test_verified_set_retries_one_explicit_stale_response():
     class OneStale(FakeInstrument):
         stale = True

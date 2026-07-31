@@ -562,7 +562,13 @@ def _run_output(instrument: LinuxUsbtmc, args) -> dict:
     original_wave = parse_legacy_response(original_wave_response)
     _validate_output_against_state(args, original_output, original_wave)
     changes = []
+    # OUTP LOAD changes the SDG's amplitude readback convention immediately:
+    # switching HZ -> 50 halves the displayed BSWV AMP while preserving the
+    # physical open-circuit voltage.  Apply the requested load before writing
+    # amplitude/offset so the final BSWV value is expressed in the requested
+    # load convention rather than being silently rescaled afterwards.
     pairs = (
+        ("output.load", "HZ" if args.load and args.load.upper() in {"HIGHZ", "INF", "INFINITY"} else args.load),
         ("wave.type", args.waveform.upper() if args.waveform else None),
         ("wave.frequency", args.frequency),
         ("wave.amplitude", args.amplitude),
@@ -570,7 +576,6 @@ def _run_output(instrument: LinuxUsbtmc, args) -> dict:
         ("wave.phase", args.phase),
         ("wave.duty", args.duty),
         ("wave.symmetry", args.symmetry),
-        ("output.load", "HZ" if args.load and args.load.upper() in {"HIGHZ", "INF", "INFINITY"} else args.load),
         ("output.polarity", args.polarity),
     )
     for name, value in pairs:

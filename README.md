@@ -99,6 +99,12 @@ sdg2122 output --channel 1 --disable
 The command emits JSON containing every requested change and final `OUTP?` /
 `BSWV?` readback. A mismatch is an error.
 
+Version 0.6.4 applies `--load` before amplitude and offset.  This ordering is
+required because changing the SDG between `HZ` and `50` immediately rescales
+its displayed `BSWV AMP` convention by two.  Applying load last could therefore
+turn a requested 150 mVpp final setting into a 75 mVpp readback even though the
+individual amplitude write had initially verified.
+
 ### Harmonic waveform in one USB session
 
 `harmonic-apply` configures the fundamental and repeatable 2nd–16th harmonic
