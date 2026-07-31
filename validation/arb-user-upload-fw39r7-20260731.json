@@ -1,0 +1,50 @@
+{
+  "date": "2026-07-31",
+  "identity": "Siglent Technologies,SDG2122X,SDG2XCAC2R0658,2.01.01.39R7",
+  "manual": "SDG Series Programming Guide PG02_E05C sections 3.32 and 5.1.5",
+  "payload": {
+    "name": "wave1",
+    "points": 8,
+    "bytes": 16,
+    "encoding": "little-endian unsigned words representing 16-bit two-complement samples",
+    "values_hex": [
+      "1000",
+      "2000",
+      "3000",
+      "4000",
+      "5000",
+      "6000",
+      "7000",
+      "7fff"
+    ],
+    "header": "C1:WVDT WVNM,wave1,FREQ,2000.0,AMPL,4.0,OFST,0.0,PHASE,0.0,WAVEDATA,"
+  },
+  "attempts": [
+    {
+      "transport": "native libusb USBTMC",
+      "termination": "EOM/no newline and EOM/newline",
+      "result": "write accepted; identity recovered; USER catalog empty; ARWV remained StairUp"
+    },
+    {
+      "transport": "Linux kernel USBTMC",
+      "termination": "with and without newline",
+      "result": "write accepted; first later identity could time out; USER catalog empty; ARWV remained StairUp; native recover restored health"
+    },
+    {
+      "transport": "PyVISA 1.16.2 + PyVISA-py 0.8.1 USB",
+      "termination": "write_raw, no terminator",
+      "result": "84-byte exact manual message accepted; kernel driver left detached; sysfs usbtmc rebind restored node; USER catalog empty; ARWV remained StairUp"
+    }
+  ],
+  "readback": {
+    "user_catalog": "STL WVNM",
+    "selected_after_attempt": "C1:ARWV INDEX,2,NAME,StairUp",
+    "wavedt_query": "timed out"
+  },
+  "conclusion": "firmware 39R7 avoids the permanent 23R8 wedge but silently discards documented USB user-wave uploads on this unit; public upload remains unsupported",
+  "final_state": {
+    "identity_healthy": true,
+    "ch1": "OFF/50",
+    "ch2": "OFF/HZ"
+  }
+}

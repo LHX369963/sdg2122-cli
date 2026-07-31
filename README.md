@@ -206,9 +206,14 @@ sdg2122 arb select Cardiac --channel 1
 ```
 
 Built-in arbitrary-wave selection is physically validated. User-wave USB
-upload is **not supported** on the tested 2.01.01.23R8 firmware: even a
-documented 8-sample command wedged the USB endpoint until a physical power
-cycle. The unusable upload command was removed from the public CLI.
+upload is **not supported**. On 2.01.01.23R8, even the programming guide's
+minimum 8-point command wedged the USB endpoint until a physical power cycle.
+The exact PG02_E05C command was retested on 2.01.01.39R7 through the native
+libusb transport, the kernel USBTMC path, and the official open-source
+PyVISA-py stack. The endpoint recovered on 39R7, but the upload was silently
+discarded: `STL? USER` remained empty and `ARWV NAME,wave1` still read back
+the prior built-in `StairUp`. The unusable upload command remains absent from
+the public CLI.
 On tested firmware, CH2 omits built-ins M29–M31 and its write-side table is
 shifted thereafter; the CLI transparently corrects M32–M196 and rejects the
 three genuinely unavailable selections.

@@ -169,10 +169,12 @@ copy another instrument CLI.
 Legacy firmware 2.01.01.23R8 returns stale bTags, a delayed query response, and
 occasionally a four-byte all-zero packet. Keep the default `--backend auto`,
 which selects the tested libusb workaround. The kernel backend is diagnostic.
-User arbitrary-wave upload is not accepted: the documented minimum upload
-wedged the endpoint and required a physical power cycle. Its unusable public
-command has been removed; built-in arbitrary waves remain supported and
-physically validated.
+User arbitrary-wave upload is not accepted. The documented minimum upload
+wedged firmware 23R8 and required a physical power cycle. On 39R7, exact
+PG02_E05C retries through libusb, kernel USBTMC, and PyVISA-py no longer caused
+a permanent wedge, but were silently discarded and left the USER catalog
+empty. Its unusable public command remains removed; built-in arbitrary waves
+remain supported and physically validated.
 On tested firmware C2 omits built-ins M29–M31 and shifts its write-side index
 table thereafter. Trust the public CLI's correction for M32–M196 and its
 explicit rejection of M29–M31; do not compensate indices in caller code.

@@ -67,6 +67,17 @@ recover it; a physical generator power cycle is required. The outputs had
 already been left off at the accepted safe baseline. User-wave upload is not an
 accepted capability; its unusable public command has been removed.
 
+The upload was repeated after updating to `2.01.01.39R7`, using the current
+PG02_E05C section 3.32/5.1.5 minimum eight-point, little-endian 16-bit payload.
+Native libusb, kernel USBTMC, and PyVISA-py USB writes were tried with both EOM
+termination variants. Unlike 23R8, 39R7 did not remain hard-wedged: the native
+paths recovered automatically, while PyVISA-py left the kernel driver detached
+and a normal sysfs rebind restored it. However, every upload was discarded.
+`STL? USER` returned `STL WVNM`, selecting `wave1` read back the previous
+`StairUp` built-in, and a `WVDT? USER,wave1` query timed out. The final identity
+was healthy and both outputs were restored off. Consolidated evidence is
+[`arb-user-upload-fw39r7-20260731.json`](../validation/arb-user-upload-fw39r7-20260731.json).
+
 Further unattended-recovery work established the exact boundary. The control
 endpoint remained alive and returned USBTMC capabilities, but this firmware
 rejected USBTMC abort/CLEAR requests with `EPIPE`. Clearing both bulk endpoint
