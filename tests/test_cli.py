@@ -378,6 +378,26 @@ def test_harmonic_apply_accepts_order_16():
     }]
 
 
+def test_harmonic_apply_arms_harmonics_before_enabling_output(monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(cli.time, "sleep", sleeps.append)
+    fake = FakeInstrument()
+    args = cli._build_parser().parse_args([
+        "harmonic-apply", "--channel", "1",
+        "--frequency", "1kHz", "--fundamental-amplitude", "2Vpp",
+        "--phase", "0", "--load", "HZ",
+        "--tone", "16:0.06Vpp:211",
+        "--enable", "--hold-seconds", "10",
+    ])
+    cli._run_harmonic_apply(fake, args)
+    harmonic_on = fake.commands.index("C1:HARM HARMSTATE,ON")
+    output_on = fake.commands.index("C1:OUTP ON")
+    assert harmonic_on < output_on
+    assert sleeps.count(cli.POST_HARM_QUIET_SECONDS) >= 2
+    settled_identity = fake.commands.index("*IDN?")
+    assert settled_identity < harmonic_on
+
+
 def test_harmonic_hold_requires_blackout_recovery_time():
     args = cli._build_parser().parse_args([
         "harmonic-apply", "--channel", "1",

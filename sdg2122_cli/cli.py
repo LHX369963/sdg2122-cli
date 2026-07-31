@@ -733,10 +733,18 @@ def _run_harmonic_apply(instrument: LinuxUsbtmc, args) -> dict:
         )
     identity = None
     if args.enable:
-        # OUTP must be enabled before HARMSTATE. The firmware then enters a
-        # several-second USB blackout; callers must observe the quiet period.
-        write(render_write(get_command("output.state"), "ON", channel))
+        # Arm harmonic synthesis while the analog output is muted, then turn
+        # the output on.  The HARM configuration block must first finish its
+        # documented/tested USB blackout: immediate HARMSTATE/OUTP writes are
+        # accepted by 39R7 but leave the BNC muted.
+        time.sleep(POST_HARM_QUIET_SECONDS)
+        identity = instrument.query_text("*IDN?")
+        if "SDG2122X" not in identity:
+            raise ProtocolError(
+                f"unexpected identity after HARM configuration settle: {identity!r}"
+            )
         harmonic_write("harmonic.state", "ON")
+        write(render_write(get_command("output.state"), "ON", channel))
         if args.hold_seconds is not None:
             time.sleep(args.hold_seconds)
             write(render_write(get_command("output.state"), "OFF", channel))

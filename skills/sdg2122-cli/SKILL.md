@@ -90,8 +90,10 @@ the live channel phases; require its `--yes` confirmation.
 For harmonic output, use the single-session `harmonic-apply` workflow and keep
 orders within 2–16. Firmware 2.01.01.39R7 passed arbitrary-phase writes and an
 order-16 timed live-output cycle with identity recovery. The command clears
-orders 2–16, enforces the post-HARM quiet period, and proves identity before
-returning. Legacy 2.01.01.23R8 was only repeatable through order 9 and could
+orders 2–16, waits for the configuration blackout, proves identity, arms
+harmonics, and asserts `OUTP` last. Do not reverse or collapse that order:
+39R7 accepts the writes but physically mutes the BNC. Legacy 2.01.01.23R8 was
+only repeatable through order 9 and could
 wedge on nonzero order 16; confirm the authoritative identity before relying
 on the expanded range.
 

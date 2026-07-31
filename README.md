@@ -117,6 +117,9 @@ sdg2122 harmonic-apply --channel 1 \
 
 The transaction mutes the output first, clears unused harmonic orders, applies
 the requested tones, and verifies the stable `OUTP?` and `BSWV?` snapshots.
+For `--enable`, it waits for the configuration blackout to finish, proves
+identity, arms `HARMSTATE`, and only then asserts `OUTP`. Firmware 39R7 accepts
+an immediate or reversed enable sequence but leaves the physical BNC muted.
 It deliberately does not issue `HARM?`, which is unreliable on the tested
 firmware. Use downstream measurement when harmonic amplitude evidence matters.
 Firmware `2.01.01.39R7` is connected-tested with arbitrary fundamental/tone

@@ -126,6 +126,22 @@ arbitrary-wave indexing. It removed commands that this firmware ignored or
 could not read back reliably: sweep center/span/steps, burst edge/count,
 current-protection/status, keyed modulation shape, and user-wave upload.
 
+## Firmware 39R7 order-16 physical regression
+
+On 2026-07-31, SDS824 C1 distinguished a command/readback success from the
+physical output. Sending `OUTP ON` before `HARMSTATE ON`, or enabling both
+immediately after the harmonic-register writes, left the BNC muted at the
+connected circuit's 177 mV idle bias (4.6 mVpp noise). Waiting for the
+post-configuration blackout, proving `*IDN?`, then sending `HARMSTATE ON`
+followed by `OUTP ON` produced the requested 20 kHz fundamental plus visible
+16th harmonic at arbitrary phases 37° and 211°. The connected path measured
+131.6 mVpp and the command cleaned up to `OUTP OFF`, `HZ`.
+
+Version 0.6.1 makes that proven ordering part of `harmonic-apply --enable` and
+adds an offline command-order regression test. The synchronized SDS screenshot,
+measurement JSON, and waveform CSV are retained in the contest validation
+directory as `sdg16_fixed_cli_final_*_fw39r7_20260731`.
+
 ## Acceptance groups
 
 1. `identity`: identity, output state, load, basic-wave snapshot, and cleanup.
