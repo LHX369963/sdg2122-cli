@@ -1,0 +1,72 @@
+{
+  "channel": 1,
+  "post_harmonic_identity": "Siglent Technologies,SDG2122X,SDG2XCAC2R0658,2.01.01.39R7",
+  "post_harmonic_readback": "skipped: tested firmware can wedge on queries after HARM writes",
+  "readback": {
+    "output": {
+      "LOAD": "50",
+      "PLRT": "NOR",
+      "POWERON_STATE": "OFF",
+      "STATE": "OFF",
+      "channel": "C1",
+      "command": "OUTP",
+      "raw": "C1:OUTP OFF,LOAD,50,POWERON_STATE,OFF,PLRT,NOR"
+    },
+    "wave": {
+      "AMP": "0.06V",
+      "AMPDBM": "-20.4589dBm",
+      "AMPVRMS": "0.021211Vrms",
+      "DLY": "-5.13889e-06S",
+      "FRQ": "20000HZ",
+      "HLEV": "0.03V",
+      "LLEV": "-0.03V",
+      "MAX_OUTPUT_AMP": "20V",
+      "OFST": "0V",
+      "PERI": "5e-05S",
+      "PHSE": "37",
+      "WVTP": "SINE",
+      "channel": "C1",
+      "command": "BSWV",
+      "raw": "C1:BSWV WVTP,SINE,FRQ,20000HZ,PERI,5e-05S,AMP,0.06V,AMPVRMS,0.021211Vrms,AMPDBM,-20.4589dBm,MAX_OUTPUT_AMP,20V,OFST,0V,HLEV,0.03V,LLEV,-0.03V,PHSE,37,DLY,-5.13889e-06S"
+    }
+  },
+  "requested_final_output_state": "OFF_AFTER_HOLD",
+  "tones": [
+    {
+      "amplitude_vpp": 0.02,
+      "order": 16,
+      "phase_deg": 211.0
+    }
+  ],
+  "writes": [
+    "C1:OUTP OFF",
+    "C1:OUTP LOAD,50",
+    "C1:BSWV WVTP,SINE",
+    "C1:BSWV FRQ,20000",
+    "C1:BSWV AMP,0.06",
+    "C1:BSWV OFST,0",
+    "C1:BSWV PHSE,37",
+    "C1:HARM HARMSTATE,OFF",
+    "C1:HARM HARMTYPE,ALL",
+    "C1:HARM HARMORDER,2,HARMAMP,0,HARMPHASE,0",
+    "C1:HARM HARMORDER,3,HARMAMP,0,HARMPHASE,0",
+    "C1:HARM HARMORDER,4,HARMAMP,0,HARMPHASE,0",
+    "C1:HARM HARMORDER,5,HARMAMP,0,HARMPHASE,0",
+    "C1:HARM HARMORDER,6,HARMAMP,0,HARMPHASE,0",
+    "C1:HARM HARMORDER,7,HARMAMP,0,HARMPHASE,0",
+    "C1:HARM HARMORDER,8,HARMAMP,0,HARMPHASE,0",
+    "C1:HARM HARMORDER,9,HARMAMP,0,HARMPHASE,0",
+    "C1:HARM HARMORDER,10,HARMAMP,0,HARMPHASE,0",
+    "C1:HARM HARMORDER,11,HARMAMP,0,HARMPHASE,0",
+    "C1:HARM HARMORDER,12,HARMAMP,0,HARMPHASE,0",
+    "C1:HARM HARMORDER,13,HARMAMP,0,HARMPHASE,0",
+    "C1:HARM HARMORDER,14,HARMAMP,0,HARMPHASE,0",
+    "C1:HARM HARMORDER,15,HARMAMP,0,HARMPHASE,0",
+    "C1:HARM HARMORDER,16,HARMAMP,0,HARMPHASE,0",
+    "C1:HARM HARMORDER,16,HARMAMP,0.02,HARMPHASE,211",
+    "C1:OUTP ON",
+    "C1:HARM HARMSTATE,ON",
+    "C1:OUTP OFF",
+    "C1:HARM HARMSTATE,OFF"
+  ]
+}

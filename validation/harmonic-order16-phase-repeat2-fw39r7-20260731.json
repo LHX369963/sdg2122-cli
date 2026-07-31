@@ -1,0 +1,137 @@
+{
+  "signal": {
+    "fundamental_hz": 25000.0,
+    "composite_vpp_mv": 109.41717150568655,
+    "voltage_reference": "BNC tee node shared by ADC input and high-impedance SDS",
+    "attenuator_nominal_ratio": 1.0,
+    "attenuator_nominal_factor": 1.0,
+    "attenuator_calibration": "none; direct path factor is unity",
+    "generator_vpp_mv": 109.41717150568655,
+    "generator_offset_mv": 0.0,
+    "phase_convention": "sin(h*2*pi*f0*t + initial_phase_deg)",
+    "generator_tones": [
+      {
+        "harmonic": 1,
+        "frequency_hz": 25000.0,
+        "peak_mv": 40.0,
+        "initial_phase_deg": 275.796
+      },
+      {
+        "harmonic": 16,
+        "frequency_hz": 400000.0,
+        "peak_mv": 15.0,
+        "initial_phase_deg": 158.142
+      }
+    ],
+    "initial_phases_deg": [
+      275.796,
+      158.142
+    ],
+    "tones": [
+      {
+        "harmonic": 1,
+        "frequency_hz": 25000.0,
+        "expected_peak_mv": 40.0,
+        "initial_phase_deg": 275.796
+      },
+      {
+        "harmonic": 16,
+        "frequency_hz": 400000.0,
+        "expected_peak_mv": 15.0,
+        "initial_phase_deg": 158.142
+      }
+    ]
+  },
+  "harmonic_reset": {
+    "reset": {
+      "command": "*RST"
+    },
+    "health": {
+      "identity": "Siglent Technologies,SDG2122X,SDG2XCAC2R0658,2.01.01.39R7",
+      "usb": {
+        "manufacturer": "Siglent",
+        "path": "/dev/usbtmc0",
+        "product": "SDG2122X",
+        "product_id": "ee38",
+        "serial": "SDG2XCAC2R0658",
+        "vendor_id": "f4ec"
+      }
+    }
+  },
+  "setting": {
+    "channel": 1,
+    "post_harmonic_identity": "Siglent Technologies,SDG2122X,SDG2XCAC2R0658,2.01.01.39R7",
+    "post_harmonic_readback": "skipped: tested firmware can wedge on queries after HARM writes",
+    "readback": {
+      "output": {
+        "LOAD": "50",
+        "PLRT": "NOR",
+        "POWERON_STATE": "OFF",
+        "STATE": "OFF",
+        "channel": "C1",
+        "command": "OUTP",
+        "raw": "C1:OUTP OFF,LOAD,50,POWERON_STATE,OFF,PLRT,NOR"
+      },
+      "wave": {
+        "AMP": "0.08V",
+        "AMPDBM": "-17.9601dBm",
+        "AMPVRMS": "0.028281Vrms",
+        "DLY": "-3.0644e-05S",
+        "FRQ": "25000HZ",
+        "HLEV": "0.04V",
+        "LLEV": "-0.04V",
+        "MAX_OUTPUT_AMP": "20V",
+        "OFST": "0V",
+        "PERI": "4e-05S",
+        "PHSE": "275.796",
+        "WVTP": "SINE",
+        "channel": "C1",
+        "command": "BSWV",
+        "raw": "C1:BSWV WVTP,SINE,FRQ,25000HZ,PERI,4e-05S,AMP,0.08V,AMPVRMS,0.028281Vrms,AMPDBM,-17.9601dBm,MAX_OUTPUT_AMP,20V,OFST,0V,HLEV,0.04V,LLEV,-0.04V,PHSE,275.796,DLY,-3.0644e-05S"
+      }
+    },
+    "requested_final_output_state": "OFF",
+    "tones": [
+      {
+        "amplitude_vpp": 0.03,
+        "order": 16,
+        "phase_deg": 158.142
+      }
+    ],
+    "writes": [
+      "C1:OUTP OFF",
+      "C1:OUTP LOAD,50",
+      "C1:BSWV WVTP,SINE",
+      "C1:BSWV FRQ,25000",
+      "C1:BSWV AMP,0.08",
+      "C1:BSWV OFST,0",
+      "C1:BSWV PHSE,275.796",
+      "C1:HARM HARMSTATE,OFF",
+      "C1:HARM HARMTYPE,ALL",
+      "C1:HARM HARMORDER,2,HARMAMP,0,HARMPHASE,0",
+      "C1:HARM HARMORDER,3,HARMAMP,0,HARMPHASE,0",
+      "C1:HARM HARMORDER,4,HARMAMP,0,HARMPHASE,0",
+      "C1:HARM HARMORDER,5,HARMAMP,0,HARMPHASE,0",
+      "C1:HARM HARMORDER,6,HARMAMP,0,HARMPHASE,0",
+      "C1:HARM HARMORDER,7,HARMAMP,0,HARMPHASE,0",
+      "C1:HARM HARMORDER,8,HARMAMP,0,HARMPHASE,0",
+      "C1:HARM HARMORDER,9,HARMAMP,0,HARMPHASE,0",
+      "C1:HARM HARMORDER,10,HARMAMP,0,HARMPHASE,0",
+      "C1:HARM HARMORDER,11,HARMAMP,0,HARMPHASE,0",
+      "C1:HARM HARMORDER,12,HARMAMP,0,HARMPHASE,0",
+      "C1:HARM HARMORDER,13,HARMAMP,0,HARMPHASE,0",
+      "C1:HARM HARMORDER,14,HARMAMP,0,HARMPHASE,0",
+      "C1:HARM HARMORDER,15,HARMAMP,0,HARMPHASE,0",
+      "C1:HARM HARMORDER,16,HARMAMP,0,HARMPHASE,0",
+      "C1:HARM HARMORDER,16,HARMAMP,0.03,HARMPHASE,158.142"
+    ]
+  },
+  "harmonic_configuration": {
+    "state": "OFF_UNTIL_OUTPUT_ENABLE",
+    "orders": [
+      1,
+      16
+    ],
+    "verification": "single-session pre-HARM OUTP?/BSWV? plus FPGA measurement/GS50; HARM? is not used"
+  }
+}

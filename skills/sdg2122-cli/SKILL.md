@@ -14,7 +14,7 @@ making coverage or physical-output claims.
 Treat `*IDN?` as authoritative. The validated target is:
 
 ```text
-Siglent Technologies,SDG2122X,SDG2XCAC2R0658,2.01.01.23R8
+Siglent Technologies,SDG2122X,SDG2XCAC2R0658,2.01.01.39R7
 ```
 
 Expect USB `f4ec:ee38`. Host USB databases may incorrectly describe this VID:PID
@@ -88,12 +88,12 @@ the previous mode before enabling the next. `phase-align` immediately equalizes
 the live channel phases; require its `--yes` confirmation.
 
 For harmonic output, use the single-session `harmonic-apply` workflow and keep
-orders within 2–9. Firmware 2.01.01.23R8 enters a several-second USB blackout
-after HARM writes; the command enforces a 10-second quiet period and proves
-identity before returning. Order 9 passed three consecutive guarded runs with
-correct FPGA measurements and cleanup; order 10 is not repeatable and remains
-excluded. Never use order 16: a guarded nonzero write wedged the endpoint with
-output off and required a mains restart.
+orders within 2–16. Firmware 2.01.01.39R7 passed arbitrary-phase writes and an
+order-16 timed live-output cycle with identity recovery. The command clears
+orders 2–16, enforces the post-HARM quiet period, and proves identity before
+returning. Legacy 2.01.01.23R8 was only repeatable through order 9 and could
+wedge on nonzero order 16; confirm the authoritative identity before relying
+on the expanded range.
 
 For a controlled relative phase, use `phase.mode PHASELOCKED`, establish the
 zero reference with `phase-align`, enable `coupling.phase`, then set
@@ -147,7 +147,7 @@ This firmware has rejected USBTMC class `CLEAR` with `EPIPE`. Normal CLI
 sessions therefore do not clear on open. Do not add automatic CLEAR merely to
 copy another instrument CLI.
 
-Firmware 2.01.01.23R8 also returns stale bTags, a delayed query response, and
+Legacy firmware 2.01.01.23R8 returns stale bTags, a delayed query response, and
 occasionally a four-byte all-zero packet. Keep the default `--backend auto`,
 which selects the tested libusb workaround. The kernel backend is diagnostic.
 User arbitrary-wave upload is not accepted: the documented minimum upload
