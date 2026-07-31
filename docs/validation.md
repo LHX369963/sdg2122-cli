@@ -142,6 +142,22 @@ adds an offline command-order regression test. The synchronized SDS screenshot,
 measurement JSON, and waveform CSV are retained in the contest validation
 directory as `sdg16_fixed_cli_final_*_fw39r7_20260731`.
 
+Follow-up random-group testing found two additional silent-acceptance cases.
+The SDG2000X-specific programming guide defines harmonic phase as an integer;
+fractional `HARMPHASE` writes were accepted but produced only the fundamental.
+More importantly, building a lower-order table entry with nonzero phases, or
+issuing another nonzero entry during the preceding table rebuild, could also
+discard acknowledged tones. Version 0.6.2 therefore clears and settles the
+table, builds each requested amplitude at zero phase with an identity probe
+after every entry, applies integer phases only after the entries exist, and
+then applies the fundamental phase.
+
+The final real TUI `N → A → Space` run generated 129.5 kHz at 228° plus its
+259 kHz second harmonic at 152°, with CH1 load read back as 50 ohms. SDS824
+waveform fitting measured 116.14 mVpp and 100.45 mVpp respectively versus
+113.74 mVpp and 97.59 mVpp commanded. Evidence is retained under
+`contest/validation/gbench_random_tui_verified_20260731/`.
+
 ## Acceptance groups
 
 1. `identity`: identity, output state, load, basic-wave snapshot, and cleanup.

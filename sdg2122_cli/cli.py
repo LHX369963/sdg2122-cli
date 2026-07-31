@@ -607,6 +607,10 @@ def _parse_harmonic_tones(values: Sequence[str]) -> list[dict]:
             raise ProtocolError("harmonic amplitude must be finite and positive")
         if not math.isfinite(phase) or not 0 <= phase <= 360:
             raise ProtocolError("harmonic phase must be 0..360 degrees")
+        if not phase.is_integer():
+            raise ProtocolError(
+                "harmonic phase must use the SDG2000X integer-degree grid"
+            )
         orders.add(order)
         tones.append({
             "order": order,
@@ -666,11 +670,14 @@ def _run_harmonic_apply(instrument: LinuxUsbtmc, args) -> dict:
     for name, value in (
         ("output.state", "OFF"),
         ("output.load", load),
+        # Build the harmonic table from a zero-phase reference. On 39R7,
+        # creating a lower-order entry while the fundamental already has a
+        # nonzero phase can be acknowledged yet leave that entry absent.
+        ("wave.phase", "0"),
         ("wave.type", "SINE"),
         ("wave.frequency", args.frequency),
         ("wave.amplitude", args.fundamental_amplitude),
         ("wave.offset", args.offset),
-        ("wave.phase", args.phase),
     ):
         result = _set_verified(instrument, name, value, channel)
         writes.append(result["command"])
@@ -690,7 +697,7 @@ def _run_harmonic_apply(instrument: LinuxUsbtmc, args) -> dict:
         "FRQ": args.frequency,
         "AMP": args.fundamental_amplitude,
         "OFST": args.offset,
-        "PHSE": args.phase,
+        "PHSE": "0",
     }
     actual = {
         "STATE": output.get("STATE", ""),
@@ -725,24 +732,62 @@ def _run_harmonic_apply(instrument: LinuxUsbtmc, args) -> dict:
             "harmonic.config",
             f"{order},HARMAMP,0,HARMPHASE,0",
         )
+    # Clearing through order 16 starts a firmware table-commit blackout.
+    # Writes for a lower target order sent immediately afterwards can be
+    # acknowledged yet discarded (physically leaving only the fundamental).
+    time.sleep(POST_HARM_QUIET_SECONDS)
+    clear_identity = instrument.query_text("*IDN?")
+    if "SDG2122X" not in clear_identity:
+        raise ProtocolError(
+            f"unexpected identity after HARM clear settle: {clear_identity!r}"
+        )
+    tone_identities = []
     for tone in tones:
+        harmonic_write(
+            "harmonic.config",
+            f"{tone['order']},HARMAMP,{tone['amplitude_vpp']:.15g},"
+            "HARMPHASE,0",
+        )
+        # A nonzero table entry also rebuilds the harmonic waveform. Sending
+        # the next entry during that blackout can discard both requested
+        # components while still acknowledging the writes.
+        time.sleep(POST_HARM_QUIET_SECONDS)
+        tone_identity = instrument.query_text("*IDN?")
+        if "SDG2122X" not in tone_identity:
+            raise ProtocolError(
+                f"unexpected identity after harmonic order "
+                f"{tone['order']} settle: {tone_identity!r}"
+            )
+        tone_identities.append(tone_identity)
+    phase_identities = []
+    for tone in tones:
+        if tone["phase_deg"] == 0:
+            continue
         harmonic_write(
             "harmonic.config",
             f"{tone['order']},HARMAMP,{tone['amplitude_vpp']:.15g},"
             f"HARMPHASE,{tone['phase_deg']:.15g}",
         )
-    identity = None
+        time.sleep(POST_HARM_QUIET_SECONDS)
+        phase_identity = instrument.query_text("*IDN?")
+        if "SDG2122X" not in phase_identity:
+            raise ProtocolError(
+                f"unexpected identity after harmonic order "
+                f"{tone['order']} phase settle: {phase_identity!r}"
+            )
+        phase_identities.append(phase_identity)
+    phase_result = _set_verified(
+        instrument, "wave.phase", args.phase, channel
+    )
+    writes.append(phase_result["command"])
+    wave = parse_legacy_response(instrument.query_text(f"C{channel}:BSWV?"))
+    identity = tone_identities[-1] if tone_identities else clear_identity
+    if phase_identities:
+        identity = phase_identities[-1]
     if args.enable:
         # Arm harmonic synthesis while the analog output is muted, then turn
-        # the output on.  The HARM configuration block must first finish its
-        # documented/tested USB blackout: immediate HARMSTATE/OUTP writes are
-        # accepted by 39R7 but leave the BNC muted.
-        time.sleep(POST_HARM_QUIET_SECONDS)
-        identity = instrument.query_text("*IDN?")
-        if "SDG2122X" not in identity:
-            raise ProtocolError(
-                f"unexpected identity after HARM configuration settle: {identity!r}"
-            )
+        # the output on. Each table write above has already completed its
+        # blackout and passed an identity probe.
         harmonic_write("harmonic.state", "ON")
         write(render_write(get_command("output.state"), "ON", channel))
         if args.hold_seconds is not None:
@@ -764,16 +809,8 @@ def _run_harmonic_apply(instrument: LinuxUsbtmc, args) -> dict:
                     "output did not read back OFF after harmonic hold"
                 )
     else:
-        # HARM writes are accepted immediately but firmware 2.01.01.23R8
-        # remains unable to answer a new USB query for several seconds.  Do
-        # not return a deceptively successful command that makes the caller's
-        # next operation look like a permanent endpoint wedge.
-        time.sleep(POST_HARM_QUIET_SECONDS)
-        identity = instrument.query_text("*IDN?")
-        if "SDG2122X" not in identity:
-            raise ProtocolError(
-                f"unexpected identity after HARM settle: {identity!r}"
-            )
+        # The final target write has already passed its recovery probe.
+        pass
     return {
         "channel": channel,
         "writes": writes,
@@ -787,6 +824,9 @@ def _run_harmonic_apply(instrument: LinuxUsbtmc, args) -> dict:
             "skipped: tested firmware can wedge on queries after HARM writes"
         ),
         "post_harmonic_identity": identity,
+        "post_clear_identity": clear_identity,
+        "post_tone_identities": tone_identities,
+        "post_phase_identities": phase_identities,
     }
 
 

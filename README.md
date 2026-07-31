@@ -106,6 +106,9 @@ registers without reopening USBTMC between writes. This avoids the endpoint
 instability seen when legacy firmware `2.01.01.23R8` is driven by many short-lived
 processes. `--tone` is repeatable and uses
 `ORDER:AMPLITUDE_VPP:PHASE_DEGREES`.
+For SDG2000X, harmonic phase is an integer-degree value. Firmware 39R7 accepts
+fractional `HARMPHASE` text without an error but physically emits only the
+fundamental, so the CLI rejects fractional harmonic phase.
 
 ```bash
 sdg2122 harmonic-apply --channel 1 \
@@ -117,6 +120,15 @@ sdg2122 harmonic-apply --channel 1 \
 
 The transaction mutes the output first, clears unused harmonic orders, applies
 the requested tones, and verifies the stable `OUTP?` and `BSWV?` snapshots.
+It waits for and probes recovery after clearing the 2–16 table before writing
+the requested lower orders; 39R7 otherwise acknowledges those writes but can
+discard them, leaving only the fundamental.
+Every nonzero tone write is likewise settled and identity-probed before the
+next tone is sent.
+The table is first built with zero fundamental/tone phases; requested
+integer-degree phases are applied only after those entries exist. This avoids
+39R7 silently dropping lower-order entries when a random phase is present
+during table creation.
 For `--enable`, it waits for the configuration blackout to finish, proves
 identity, arms `HARMSTATE`, and only then asserts `OUTP`. Firmware 39R7 accepts
 an immediate or reversed enable sequence but leaves the physical BNC muted.

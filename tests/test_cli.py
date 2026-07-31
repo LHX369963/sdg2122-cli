@@ -319,7 +319,7 @@ def test_harmonic_apply_uses_one_transaction_without_harmonic_queries(monkeypatc
                 return (
                     f"C1:HARM HARMSTATE,{self.harmonic_state},HARMTYPE,ALL,"
                     "HARMORDER,8,HARMAMP,0.592631668V,HARMDBC,-6dBc,"
-                    "HARMPHASE,12.5"
+                    "HARMPHASE,12"
                 )
             return super().query_text(command, **kwargs)
 
@@ -331,7 +331,7 @@ def test_harmonic_apply_uses_one_transaction_without_harmonic_queries(monkeypatc
         "--fundamental-amplitude", "1.19688Vpp",
         "--offset", "0V", "--phase", "0",
         "--load", "50",
-        "--tone", "8:0.592631668V:12.5",
+        "--tone", "8:0.592631668V:12",
         "--tone", "7:0.297429098V:270",
         "--disable",
     ])
@@ -340,7 +340,10 @@ def test_harmonic_apply_uses_one_transaction_without_harmonic_queries(monkeypatc
     assert result["readback"]["output"]["LOAD"] == "50"
     assert result["readback"]["wave"]["FRQ"] == "10000"
     assert [tone["order"] for tone in result["tones"]] == [7, 8]
-    assert sum(command.endswith("?") for command in fake.commands) == 10
+    assert sum(command.endswith("?") for command in fake.commands) == 16
+    assert result["post_clear_identity"].startswith("Siglent Technologies")
+    assert len(result["post_tone_identities"]) == 2
+    assert len(result["post_phase_identities"]) == 2
     assert result["post_harmonic_identity"].startswith("Siglent Technologies")
     assert not any("HARM?" in command for command in fake.commands)
     assert not any(
@@ -348,7 +351,7 @@ def test_harmonic_apply_uses_one_transaction_without_harmonic_queries(monkeypatc
         for command in fake.commands
     )
     assert any(
-        "HARMORDER,8,HARMAMP,0.592631668,HARMPHASE,12.5" in command
+        "HARMORDER,8,HARMAMP,0.592631668,HARMPHASE,12" in command
         for command in fake.commands
     )
     assert any(
@@ -363,7 +366,7 @@ def test_harmonic_apply_uses_one_transaction_without_harmonic_queries(monkeypatc
 
 @pytest.mark.parametrize("tone", [
     "1:0.1V:0", "17:0.1V:0", "32:0.1V:0", "2:0V:0",
-    "2:0.1V:361", "bad",
+    "2:0.1V:361", "2:0.1V:12.5", "bad",
 ])
 def test_harmonic_apply_rejects_invalid_tones(tone):
     with pytest.raises(ProtocolError):

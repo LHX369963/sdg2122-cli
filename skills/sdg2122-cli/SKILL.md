@@ -96,6 +96,18 @@ harmonics, and asserts `OUTP` last. Do not reverse or collapse that order:
 only repeatable through order 9 and could
 wedge on nonzero order 16; confirm the authoritative identity before relying
 on the expanded range.
+Use integer-degree harmonic phases. Fractional `HARMPHASE` is syntactically
+accepted by 39R7 but was physically observed to suppress every configured
+harmonic while leaving the fundamental.
+The clear-table recovery probe before target-tone writes is also required:
+immediately rewriting a lower order after clearing through order 16 may be
+acknowledged but discarded.
+Settle and prove identity after every nonzero tone before writing another;
+back-to-back target tones can otherwise be acknowledged while neither appears
+at the physical output.
+Build entries at zero fundamental/tone phase, then apply requested phases after
+the amplitude table exists. This staging is required for random phase groups,
+not a request to force the final waveform to zero phase.
 
 For a controlled relative phase, use `phase.mode PHASELOCKED`, establish the
 zero reference with `phase-align`, enable `coupling.phase`, then set
