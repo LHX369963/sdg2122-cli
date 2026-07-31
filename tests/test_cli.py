@@ -351,15 +351,27 @@ def test_harmonic_apply_uses_one_transaction_without_harmonic_queries(monkeypatc
         "HARMORDER,8,HARMAMP,0.592631668,HARMPHASE,12.5" in command
         for command in fake.commands
     )
+    assert any(
+        "HARMORDER,9,HARMAMP,0,HARMPHASE,0" in command
+        for command in fake.commands
+    )
 
 
 @pytest.mark.parametrize("tone", [
-    "1:0.1V:0", "9:0.1V:0", "16:0.1V:0", "2:0V:0",
+    "1:0.1V:0", "10:0.1V:0", "16:0.1V:0", "2:0V:0",
     "2:0.1V:361", "bad",
 ])
 def test_harmonic_apply_rejects_invalid_tones(tone):
     with pytest.raises(ProtocolError):
         cli._parse_harmonic_tones([tone])
+
+
+def test_harmonic_apply_accepts_order_9():
+    assert cli._parse_harmonic_tones(["9:0.1V:45"]) == [{
+        "order": 9,
+        "amplitude_vpp": 0.1,
+        "phase_deg": 45.0,
+    }]
 
 
 def test_harmonic_hold_requires_blackout_recovery_time():

@@ -88,11 +88,12 @@ the previous mode before enabling the next. `phase-align` immediately equalizes
 the live channel phases; require its `--yes` confirmation.
 
 For harmonic output, use the single-session `harmonic-apply` workflow and keep
-orders within 2–8. Firmware 2.01.01.23R8 enters a several-second USB blackout
+orders within 2–9. Firmware 2.01.01.23R8 enters a several-second USB blackout
 after HARM writes; the command enforces a 10-second quiet period and proves
-identity before returning. Orders 9/10 are not repeatable despite isolated
-successful captures. Never use order 16: a guarded nonzero write wedged the
-endpoint with output off and required a mains restart.
+identity before returning. Order 9 passed three consecutive guarded runs with
+correct FPGA measurements and cleanup; order 10 is not repeatable and remains
+excluded. Never use order 16: a guarded nonzero write wedged the endpoint with
+output off and required a mains restart.
 
 For a controlled relative phase, use `phase.mode PHASELOCKED`, establish the
 zero reference with `phase-align`, enable `coupling.phase`, then set

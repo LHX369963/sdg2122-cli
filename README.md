@@ -101,7 +101,7 @@ The command emits JSON containing every requested change and final `OUTP?` /
 
 ### Harmonic waveform in one USB session
 
-`harmonic-apply` configures the fundamental and repeatable 2nd–8th harmonic
+`harmonic-apply` configures the fundamental and repeatable 2nd–9th harmonic
 registers without reopening USBTMC between writes. This avoids the endpoint
 instability seen when firmware `2.01.01.23R8` is driven by many short-lived
 processes. `--tone` is repeatable and uses
@@ -119,12 +119,13 @@ The transaction mutes the output first, clears unused harmonic orders, applies
 the requested tones, and verifies the stable `OUTP?` and `BSWV?` snapshots.
 It deliberately does not issue `HARM?`, which is unreliable on the tested
 firmware. Use downstream measurement when harmonic amplitude evidence matters.
-The unattended path deliberately stops at order 8. Guarded order-9 and
-order-10 trials each produced one correct FPGA measurement, but a repeated
-order-10 run wedged the endpoint even after a separate confirmed reset; they
-are therefore not repeatable capabilities.
+The unattended path deliberately stops at order 9. After the reset,
+single-session transaction, and 10-second post-HARM quiet period were combined,
+three consecutive guarded order-9 runs produced correct FPGA measurements and
+clean identity/output-state recovery. A repeated order-10 run wedged the
+endpoint even after a separate confirmed reset, so order 10 remains excluded.
 The SDG2000X data sheet specifies a maximum harmonic order of 10, but connected
-repeat testing supports only orders through 8 for this firmware. Order 10 was
+repeat testing supports only orders through 9 for this firmware. Order 10 was
 not repeatable, and a guarded nonzero order-16 write wedged the endpoint even
 with the output off and required a mains restart.
 

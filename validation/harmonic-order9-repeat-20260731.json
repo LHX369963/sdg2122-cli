@@ -1,0 +1,32 @@
+{
+  "instrument": "Siglent Technologies,SDG2122X,SDG2XCAC2R0658,2.01.01.23R8",
+  "workflow": "separate *RST, identity confirmation, one-session HARM transaction, 10 s post-HARM quiet period",
+  "stimulus": {
+    "fundamental_hz": 10000,
+    "fundamental_expected_peak_mv_at_dut": 30,
+    "harmonic_order": 9,
+    "harmonic_hz": 90000,
+    "harmonic_expected_peak_mv_at_dut": 15
+  },
+  "fpga_repeat_runs": [
+    {"fundamental_peak_uv": 29125, "harmonic_peak_uv": 14666, "peak_to_peak_uv": 87584, "cleanup": "OFF/HZ"},
+    {"fundamental_peak_uv": 29225, "harmonic_peak_uv": 14522, "peak_to_peak_uv": 87496, "cleanup": "OFF/HZ"},
+    {"fundamental_peak_uv": 29025, "harmonic_peak_uv": 14546, "peak_to_peak_uv": 87144, "cleanup": "OFF/HZ"}
+  ],
+  "sds824_direct_high_z": {
+    "identity": "Siglent Technologies,SDS824X HD,SDS08A0XA08269,4.8.12.1.1.6.5",
+    "source": "C1",
+    "coupling": "DC",
+    "impedance": "1 Mohm",
+    "probe": "1X",
+    "vertical_scale_v_div": 1.0,
+    "timebase_s_div": 0.00005,
+    "frequency_hz": 10000.7,
+    "peak_to_peak_v": 3.59583,
+    "maximum_v": 1.775,
+    "minimum_v": -1.82083,
+    "screenshot": "harmonic-order9-sds-20260731.png",
+    "note": "Direct high-Z observation doubles the 50-ohm-load voltage setting; the displayed waveform visibly contains the ninth-harmonic structure."
+  },
+  "result": "three sequential output/cleanup cycles plus a later SDS observation passed; order 9 admitted, order 10 remains rejected"
+}
