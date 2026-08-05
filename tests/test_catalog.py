@@ -31,6 +31,8 @@ def test_render_grouped_and_bare_commands():
         get_command("harmonic.config"),
         "7,HARMAMP,0.02,HARMPHASE,45",1,
     ) == "C1:HARM HARMORDER,7,HARMAMP,0.02,HARMPHASE,45"
+    assert render_query(get_command("combine.state"), 1) == "C1:CMBN?"
+    assert render_write(get_command("combine.state"), "ON", 1) == "C1:CMBN ON"
 
 
 def test_keyed_modulation_catalog_has_only_supported_fields():

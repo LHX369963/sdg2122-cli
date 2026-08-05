@@ -157,6 +157,11 @@ _SPECS += [
 ]
 
 _SPECS += [
+    CommandSpec(
+        "combine.state", "3.44", "CMBN", None, True,
+        choices=("ON", "OFF"), description="output CH1+CH2 waveform sum",
+        write_style="bare",
+    ),
     CommandSpec("sweep.trigger", "3.8", "SWWV", "MTRIG", True, False, False, True, description="manual sweep trigger"),
     CommandSpec("burst.trigger", "3.9", "BTWV", "MTRIG", True, False, False, True, description="manual burst trigger"),
     CommandSpec("phase.align", "3.13", "EQPHASE", None, False, False, False, True, description="equalize both live output phases"),
